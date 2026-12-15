@@ -1,0 +1,67 @@
+# AI Development Log — KILA (Kesehatan & Informasi Layanan Ibu & Anak)
+
+**Proyek:** KILA — Digitalisasi Posyandu Kota Cilegon  
+**Stack:** Next.js 16.5.1 (App Router, `src/`, Turbopack, Cache Components), React 19, TypeScript, Tailwind CSS v4, Lucide Icons  
+**Tanggal Pembaruan:** 15 Desember 2026  
+
+---
+
+## 1. Tahap 1 — Pondasi Arsitektur, Design System, & Shared State
+
+1. **Migrasi Struktur `src/` & Konfigurasi TypeScript/ESLint**
+   - Memindahkan struktur App Router ke `src/app/` dan memperbarui alias `@/*` pada `tsconfig.json` ke `./src/*`.
+   - Menambahkan pengecualian `_reference/**` pada `eslint.config.mjs` agar berkas referensi prototipe tidak mengganggu pemeriksaan kode utama.
+
+2. **Design System Soft Blush Neumorphism & Tipografi (`src/app/layout.tsx`, `src/app/globals.css`)**
+   - Mengintegrasikan Google Font **Inter** melalui `next/font/google` dengan gaya *modified Inter* (`.kila-display`, `.kila-heading`) dan `.tabular-nums` untuk konsistensi angka antropometri serta statistik.
+   - Memindahkan seluruh utility class **Soft Blush Neumorphism** (`.neu-surface`, `.neu-surface-sm`, `.neu-inset`, `.neu-btn`, `.neu-btn-primary`, `.neu-nav-bar`) dengan latar `#F6ECEF`, permukaan `#F9F0F3`, soft highlight `rgba(255, 246, 249, 0.55)`, serta aksen rose `#B53D65` yang memenuhi rasio kontras **WCAG 2.1 AA** termasuk indikator `:focus-visible`.
+
+3. **Kalkulator Z-Score WHO Deterministik (`src/lib/whoCalculator.ts`)**
+   - Mengimplementasikan tabel interpolasi referensi WHO (0–24 bulan & tinggi 65–95 cm) serta kalkulasi Z-score asimetris untuk indikator **BB/U**, **TB/U**, dan **BB/TB** mengacu pada **Permenkes RI No. 2 Tahun 2020**.
+   - Menyertakan fungsi format angka Indonesia (`formatIdNumber`, `formatZScore`), fungsi penyamaran identitas anak (`maskChildName`) sesuai **UU PDP No. 27 Tahun 2022**, serta komentar rujukan etika klinis bahwa hasil merupakan **indikasi skrining awal**, bukan diagnosis medis final.
+
+4. **Mock Data & State Terpusat (`src/data/mockKila.ts`, `src/context/KilaContext.tsx`)**
+   - Menyusun mock data Posyandu Kota Cilegon, balita & riwayat kunjungan, katalog master stok vaksin/suplemen/gizi, stok aktif per Posyandu, jadwal kegiatan, artikel literasi, tahapan cara kerja, parameter standar WHO, nomor demo OTP, dan metrik dampak sosial/CSR.
+   - Membangun `KilaProvider` (`"use client"`) menggunakan `useSyncExternalStore` agar sinkronisasi `localStorage` (mode draf offline `'kila_blush_offline_drafts'` & sesi demo) bebas dari *hydration mismatch* maupun *cascading render* React 19.
+   - Menyediakan autentikasi RBAC demo sementara khusus prototipe v1 (`kader`/`kader123` dengan pilihan Posyandu tugas, serta `admin`/`admin123` untuk Administrator Puskesmas).
+
+5. **Komponen Shell & Navigasi (`src/components/`)**
+   - `PublicNavbar.tsx`: Floating pill navbar 8 menu publik dengan perubahan otomatis menjadi **Profile Dropdown Kader** saat login sebagai `kader`.
+   - `AdminSidebarLayout.tsx` & `AppShell.tsx`: Memisahkan layout portal publik/kader dari rute `/admin/*` sehingga Dashboard CMS Administrator tampil menggunakan sidebar kiri tanpa `PublicNavbar`.
+   - Komponen pendukung: `KilaBrand.tsx`, `PublicFooter.tsx`, `StatusBadge.tsx`, `ToastBanner.tsx`, dan grafik kurva pertumbuhan interaktif `WhoGrowthChartSvg.tsx`.
+
+---
+
+## 2. Tahap 2 — Implementasi Penuh 18 Rute App Router
+
+### A. Rute Portal Publik (dengan `PublicNavbar`)
+- `/` (`src/app/page.tsx`): Hero minimalis, kartu agenda Posyandu terdekat, 3 pilar layanan cepat, ringkasan stok vaksin & suplemen live lintas wilayah, serta cuplikan artikel literasi terbaru.
+- `/tentang` (`src/app/tentang/page.tsx`): Profil KILA, jangkauan Posyandu, kepatuhan *Privacy by Design* UU PDP No. 27/2022, standar aksesibilitas WCAG 2.1 AA, dan kotak rujukan & disclaimer medis WHO.
+- `/cara-kerja` (`src/app/cara-kerja/page.tsx`): Alur kerja tiga peran (Orang Tua, Kader, Mitra Puskesmas) yang tersinkron langsung dengan CMS Administrator.
+- `/cek-kms` (`src/app/cek-kms/page.tsx`): Pencarian KMS Digital mandiri berbasis Nomor Telepon + Kode OTP 6 digit simulasi (tanpa akun & tanpa NIK terbuka), penyamaran nama anak, switcher multi-anak dalam satu nomor, 4 kartu metrik antropometri, grafik kurva WHO interaktif (`BB/U`, `TB/U`, `BB/TB`), tabel riwayat kunjungan interaktif, dan disclaimer skrining WHO.
+- `/jadwal` (`src/app/jadwal/page.tsx`): Pemilih Posyandu wilayah Kota Cilegon, informasi balai & kader koordinator, agenda kegiatan terjadwal, serta status ketersediaan vaksin/vitamin live.
+- `/literasi` (`src/app/literasi/page.tsx`): Filter kategori dinamis, pencarian kata kunci, dan modal pembaca artikel lengkap untuk edukasi 1000 HPK & pencegahan stunting berbasis pangan lokal Kota Cilegon.
+- `/mitra` (`src/app/mitra/page.tsx`): Dasbor dampak sosial agregat anonim Kota Cilegon, tren penurunan risiko pendek TB/U, serta skema kolaborasi B2G Puskesmas & CSR Industri.
+- `/login` (`src/app/login/page.tsx`): Tab Masuk & Daftar Kader Baru dengan dropdown pilihan Posyandu tugas serta tombol pengisian cepat akun demo (`kader`/`kader123` dan `admin`/`admin123`).
+
+### B. Rute Manajemen Kader (dilindungi RBAC `kader` pada `src/app/kader/layout.tsx`)
+- `/kader/sekali-catat` (`src/app/kader/sekali-catat/page.tsx`): Filter & pemilihan balita, modal tambah balita baru dengan *explicit consent* UU PDP Pasal 20, input antropometri memakai tombol stepper besar ramah kader senior, pratinjau Z-score WHO real-time, centang pemberian imunisasi/vitamin (otomatis mengurangi stok), serta toggle **Simulasi Offline** yang menyimpan dan menyinkronkan draf dari `localStorage`.
+- `/kader/stok` (`src/app/kader/stok/page.tsx`): Penyesuaian stok harian serta penambahan stok masuk melalui dropdown yang terhubung langsung ke Master Jenis Stok Administrator Puskesmas.
+- `/kader/jadwal` (`src/app/kader/jadwal/page.tsx`): Kalender bulanan interaktif, form penetapan jadwal kegiatan, dan visualisasi timeline kegiatan Posyandu.
+- `/kader/rekap` (`src/app/kader/rekap/page.tsx`): Ringkasan register bulanan otomatis dengan identitas disamarkan dan ekspor laporan `.CSV` (UTF-8 BOM).
+
+### C. Rute Dashboard CMS Administrator (dilindungi RBAC `admin`, memakai `AdminSidebarLayout` tanpa `PublicNavbar`)
+- `/admin` (`src/app/admin/page.tsx`): Laporan & monitoring lintas Posyandu, 4 kartu KPI, filter wilayah & bulan pengukuran, penanda tindak lanjut rujukan balita berisiko, serta ekspor `.CSV` Puskesmas.
+- `/admin/posyandu` (`src/app/admin/posyandu/page.tsx`): Tambah, aktifkan/nonaktifkan, dan hapus Posyandu binaan Kota Cilegon (otomatis memperbarui pilihan login kader & jadwal publik).
+- `/admin/master-stok` (`src/app/admin/master-stok/page.tsx`): Kelola katalog master jenis vaksin, suplemen, dan PMT lokal (langsung tersedia di dropdown stok Kader & Sekali Catat).
+- `/admin/literasi` (`src/app/admin/literasi/page.tsx`): Tambah, sunting, sembunyikan/publikasikan, dan hapus artikel literasi publik.
+- `/admin/cara-kerja` (`src/app/admin/cara-kerja/page.tsx`): Sunting, tambah, dan hapus tahapan panduan Cara Kerja aplikasi secara real-time.
+- `/admin/standar-who` (`src/app/admin/standar-who/page.tsx`): Konfigurasi rujukan regulasi, ambang batas SD skrining WHO, tombol reset default Permenkes No. 2/2020, dan teks disclaimer klinis wajib.
+
+---
+
+## 3. Verifikasi Kualitas & Build
+
+- `npm run lint` (`eslint`): **Lulus** (0 error, 0 warning).
+- `npx tsc --noEmit`: **Lulus** (0 TypeScript error).
+- `npm run build` (`next build` dengan Turbopack & Cache Components): **Lulus** — seluruh 18 rute berhasil dikompilasi dan di-prerender secara statis.

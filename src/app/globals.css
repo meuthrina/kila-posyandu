@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+:root {
+  /* Soft Blush Neumorphism Palette (WCAG 2.1 AA Friendly Contrast) */
+  --kila-bg: #F6ECEF;
+  --kila-surface: #F9F0F3;
+  --kila-surface-hover: #FCF5F7;
+  --kila-inset: #EFE2E7;
+  --kila-border-soft: rgba(255, 255, 255, 0.42);
+  --kila-highlight-soft: rgba(255, 246, 249, 0.55);
+  --kila-shadow-soft: rgba(196, 158, 173, 0.32);
+
+  /* High-Contrast Foreground & Rose Accents */
+  --kila-text: #24151C;
+  --kila-text-muted: #543D48;
+  --kila-text-subtle: #6B535E;
+  --kila-rose: #B53D65;
+  --kila-rose-strong: #9E2B52;
+  --kila-rose-soft: #F2DCE4;
+  --kila-divider: #E5D2DA;
+}
+
+@theme inline {
+  --color-background: var(--kila-bg);
+  --color-foreground: var(--kila-text);
+  --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+html,
+body {
+  background-color: #F6ECEF;
+  color: #24151C;
+}
+
+/* ============================================================================
+   MODIFIED INTER (FRAMER STYLE) & SOFT BLUSH NEUMORPHISM UTILITIES
+   (Soft highlight rgba(255, 246, 249, 0.55) — tidak silau, kontras WCAG 2.1 AA)
+   ============================================================================ */
+
+.kila-neu-root {
+  font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+  background-color: #F6ECEF;
+  color: #24151C;
+}
+
+.kila-display {
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+}
+
+.kila-heading {
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.neu-surface {
+  background-color: #F9F0F3;
+  box-shadow:
+    5px 5px 14px rgba(196, 158, 173, 0.32),
+    -5px -5px 12px rgba(255, 246, 249, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+.neu-surface-sm {
+  background-color: #F9F0F3;
+  box-shadow:
+    4px 4px 10px rgba(196, 158, 173, 0.28),
+    -4px -4px 10px rgba(255, 246, 249, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.neu-inset {
+  background-color: #EFE2E7;
+  box-shadow:
+    inset 3px 3px 7px rgba(196, 158, 173, 0.28),
+    inset -3px -3px 7px rgba(255, 246, 249, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.neu-btn {
+  background-color: #F9F0F3;
+  box-shadow:
+    4px 4px 10px rgba(196, 158, 173, 0.28),
+    -4px -4px 10px rgba(255, 246, 249, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  transition: all 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neu-btn:hover {
+  background-color: #FCF5F7;
+  transform: translateY(-1px);
+  box-shadow:
+    5px 5px 12px rgba(196, 158, 173, 0.34),
+    -5px -5px 12px rgba(255, 246, 249, 0.58);
+}
+
+.neu-btn:active {
+  transform: translateY(0px);
+  box-shadow:
+    inset 3px 3px 7px rgba(196, 158, 173, 0.3),
+    inset -3px -3px 7px rgba(255, 246, 249, 0.5);
+}
+
+.neu-btn-primary {
+  background: linear-gradient(145deg, #CE4F79 0%, #B53D65 100%);
+  box-shadow:
+    4px 4px 12px rgba(181, 61, 101, 0.28),
+    -3px -3px 8px rgba(255, 246, 249, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  transition: all 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neu-btn-primary:hover {
+  background: linear-gradient(145deg, #C94A74 0%, #A6335A 100%);
+  transform: translateY(-1px);
+}
+
+.neu-btn-primary:active {
+  transform: translateY(0px);
+  box-shadow: inset 3px 3px 7px rgba(110, 24, 54, 0.35);
+}
+
+.neu-nav-bar {
+  background-color: rgba(249, 240, 243, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 18px rgba(196, 158, 173, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+/* Keyboard Focus Visibility (WCAG 2.1 AA) */
+.neu-btn:focus-visible,
+.neu-btn-primary:focus-visible,
+.neu-inset:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #B53D65;
+  outline-offset: 2px;
+}

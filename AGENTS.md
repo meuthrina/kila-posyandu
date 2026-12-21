@@ -36,3 +36,52 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+---
+
+# KILA Posyandu — Project Instructions
+
+## 1. Accountability & Clarification Protocol (Wajib)
+
+Sebelum mengedit kode, menambah dependency, mengubah skema data, atau membuat arsitektur baru:
+
+1. **Berikan 2–3 opsi pendekatan singkat (Opsi A / B / C)** beserta _trade-off_-nya ketika instruksi masih ambigu, memiliki beberapa solusi wajar, atau berdampak ke banyak file.
+2. **Konfirmasi ruang lingkup (_scope_):** sebutkan file yang akan dibuat/diubah dan tunggu persetujuan user sebelum mengeksekusi perubahan besar.
+3. **Kerja bertahap:** selesaikan satu fitur atau satu komponen kecil per tugas agar mudah dipahami, ditinjau, dan dijelaskan oleh seluruh anggota tim.
+4. **Laporan penutup singkat:** setelah selesai, jelaskan apa yang berubah, hasil verifikasi yang dijalankan, langkah uji manual, serta risiko/catatan yang masih perlu dicek manusia.
+
+## 2. Source of Truth & Konteks Proyek
+
+- **Konteks bisnis & fitur:** baca `docs/context/proposal-kila.md` sebelum merancang halaman, copywriting, alur bisnis, atau struktur data.
+- **Pengaman etika, privasi & keamanan:** baca `docs/context/audit-etika-AI.md` sebelum menyentuh kalkulator WHO, formulir data anak, OTP, autentikasi, ekspor CSV, CMS admin, atau konten literasi.
+- **Dokumentasi Next.js:** ikuti aturan pada blok `nextjs-agent-rules` di atas—cek `node_modules/next/dist/docs/` sebelum menulis API/konvensi spesifik Next.js.
+
+## 3. Aturan Domain, Desain & Kejujuran Status
+
+- **Arsitektur multi-Posyandu:** Kota Cilegon adalah lokasi uji coba awal. Hindari mengunci struktur data atau logika hanya untuk satu RW atau satu kota. Jangan menggandakan sistem Kemenkes (ASIK / SATUSEHAT).
+- **Kalkulator WHO bukan AI:** kalkulasi `BB/U`, `TB/U`, dan `BB/TB` di `src/lib/whoCalculator.ts` adalah algoritma deterministik—dilarang menyebutnya sebagai AI/ML di UI, komentar, maupun dokumentasi. Wajib tampilkan disclaimer bahwa hasil adalah **indikasi skrining awal** mengacu pada Permenkes No. 2 Tahun 2020 / standar WHO (bukan diagnosis klinis final).
+- **KMS Digital publik:** pencarian wajib menggunakan **Nomor Telepon + Kode OTP 6 digit** (bukan NIK/ID publik). Identitas anak di tampilan publik wajib disamarkan (_masked_).
+- **Peta navigasi & RBAC:**
+  - Publik (navbar 8 menu): `/`, `/tentang`, `/cara-kerja`, `/cek-kms`, `/jadwal`, `/literasi`, `/mitra`, `/login` (dengan dropdown pilih Posyandu).
+  - Kader (muncul di Profile Dropdown setelah login): `/kader/sekali-catat`, `/kader/stok` (tambah stok lewat dropdown dari Master Katalog Admin), `/kader/jadwal` (kalender & timeline), `/kader/rekap`.
+  - Administrator Puskesmas (layout sidebar CMS tanpa navbar publik): `/admin`, `/admin/posyandu`, `/admin/master-stok`, `/admin/literasi`, `/admin/cara-kerja`, `/admin/standar-who`.
+  - Admin Master (layout sidebar CMS tanpa navbar publik): `/admin/setting/` (Global Settings).
+- **Design system:** pertahankan gaya **Soft Blush Neumorphism** lembut tanpa glow putih menyilaukan (latar `#F6ECEF`, permukaan `#F9F0F3`), tipografi modified `Inter` (`tabular-nums` untuk angka antropometri & statistik), _mobile-first_, ringan untuk perangkat _entry-level_, dan target kontras/keterbacaan **WCAG 2.1 Level AA**.
+
+## 4. Privasi, Keamanan & Lisensi
+
+- **Dilarang memakai data nyata:** jangan pernah meminta, memproses, atau menyimpan data pribadi/kesehatan nyata, dump database asli, API key, token, atau secret produksi di kode, prompt, maupun log (UU No. 27/2022 / UU PDP).
+- **Standar keamanan dasar:** validasi & sanitasi input; lindungi ekspor CSV dari _formula injection_ (nilai berawalan `=`, `+`, `-`, `@`); beri peringatan perangkat bersama untuk draf `localStorage`; saat backend aktif, wajib gunakan autentikasi server, _password hashing_, otorisasi RBAC di server/middleware, serta _expiry_ + _rate limiting_ OTP.
+- **Lisensi & regulasi:** cek lisensi setiap dependency, ikon, font, atau aset baru sebelum dipasang dan catat sumbernya bila butuh atribusi. Jika mengutip bunyi/nomor pasal hukum di UI atau dokumentasi, verifikasi dari naskah resmi (`peraturan.bpk.go.id` / JDIH)—jangan hanya mengandalkan ringkasan AI.
+
+## 5. Git, Verifikasi & Dokumentasi
+
+- **Branch workflow:** jangan commit atau push langsung ke `main`. Kerjakan di branch fitur (mis. `feat/...`, `fix/...`) dengan pesan commit yang jelas dan ajukan lewat Pull Request.
+- **Verifikasi sebelum selesai:** jalankan pemeriksaan yang relevan sesuai perubahan, minimal `npm run lint`, `npx tsc --noEmit`, dan `npm run build` untuk perubahan kode fungsional.
+- **`AI_LOG.md` (wajib):** setelah menyelesaikan tugas bermakna yang dibantu AI, tambahkan entri baru berisi tanggal, alat/model AI, ringkasan prompt, file yang diubah, dan status verifikasi manusia.
+- **`README.md`:** perbarui jika ada perubahan cara menjalankan proyek, struktur folder, fitur, atau keterbatasan yang diketahui.
+
+## 6. Available Skills (`.agents/skills/`)
+
+- Periksa apakah folder `.agents/skills/` memiliki file `SKILL.md` yang relevan sebelum memulai tugas khusus (mis. audit UI, pembuatan ikon SVG, atau review aksesibilitas).
+- Jangan mengasumsikan sebuah skill eksternal sudah terpasang jika belum ada di `.agents/skills/`, dan periksa isi skrip/instruksi skill pihak ketiga sebelum dipakai.

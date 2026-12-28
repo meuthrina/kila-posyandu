@@ -106,3 +106,20 @@
   - `npx tsc --noEmit`: **Lulus** (0 error).
   - `npm run build`: **Lulus** (21/21 rute terkompilasi, `/api/auth/[...all]` `ƒ Dynamic`).
 - **Status Verifikasi Manusia:** Menunggu review PR oleh tim sebelum merge ke `main` dan lanjut ke Fase 3 (REST API & Auth/RBAC server). Tidak ada data pribadi nyata maupun isi `.env`/`.env.local` yang dibaca atau disimpan.
+
+---
+
+## 6. Fase 3 — REST Route Handlers, Auth/RBAC Server & OTP KMS Digital (`T-06`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-3-rest-api-rbac-otp`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Menyelaraskan normalisasi & hashing nomor telepon antara `prisma/seed.ts` dan `src/lib/security.ts`, membuat `src/lib/auth-guards.ts`, `src/lib/security.ts`, dan `src/lib/validators.ts`, mengimplementasikan 31 REST Route Handlers baru (`public`, `kader`, `admin`) sesuai `docs/context/arsitektur-db-api.md` tanpa mengubah 18 halaman UI, menambahkan unit test `src/lib/security.test.ts`, serta menjalankan verifikasi penuh.
+- **Paket Baru:** Tidak ada penambahan dependency baru (validator dibangun dengan TypeScript ketat & kriptografi memakai `node:crypto` bawaan Node 24).
+- **File Baru / Diubah:** `src/lib/security.ts`, `src/lib/auth-guards.ts`, `src/lib/validators.ts`, `src/lib/security.test.ts`, `prisma/seed.ts`, `.env.example`, 9 route `src/app/api/public/**`, 8 route `src/app/api/kader/**`, 14 route `src/app/api/admin/**`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+- **Verifikasi Otomatis:**
+  - `npm run test` (`vitest run`): **Lulus** — 24/24 pengujian lolos (`13` WHO deterministik + `11` security & validator).
+  - `npm run lint`: **Lulus** (0 error, 0 warning).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** — seluruh 32 rute `/api/**` terdeteksi `ƒ (Dynamic)` di Next.js `16.5.1` (`cacheComponents: true`).
+- **Status Verifikasi Manusia:** Menunggu uji smoke test negatif RBAC (`401`/`403`) & review PR oleh tim sebelum lanjut ke Fase 4 (integrasi 18 halaman frontend). Tidak ada isi `.env`/`.env.local` yang dibaca atau dicatat.

@@ -6,7 +6,6 @@
  * Catatan: Jalankan lewat `npm run db:seed`. Aman dijalankan berulang kali (idempoten).
  */
 
-import { createHash } from "node:crypto";
 import {
   ChildGender,
   HowItWorksAudience,
@@ -23,6 +22,7 @@ import {
   computeWhoAssessment,
   maskChildName,
 } from "../src/lib/whoCalculator";
+import { hashGuardianPhone } from "../src/lib/security";
 
 // Memuat variabel lingkungan lokal dari .env (Node 24 built-in) bila belum ada di process.env
 function loadLocalEnv(): void {
@@ -43,15 +43,6 @@ const prisma = new PrismaClient();
 // Versi standar WHO & teks consent UU PDP yang dicatat pada data simulasi
 const WHO_VERSION_LABEL = "Permenkes-2-2020/WHO-2006";
 const CONSENT_TEXT_VERSION = "UU-PDP-2022-v1";
-
-// Menghasilkan hash SHA-256 deterministik untuk nomor telepon wali (minimasi eksposur data)
-function hashGuardianPhone(phone: string): string {
-  // Normalisasi angka telepon sebelum di-hash
-  const normalized = phone.replace(/\D/g, "");
-  return createHash("sha256")
-    .update(`kila-phone:${normalized}`)
-    .digest("hex");
-}
 
 // Menentukan status stok otomatis berdasarkan jumlah dan ambang batas rendah
 function resolveStockStatus(quantity: number, lowThreshold: number): StockStatus {

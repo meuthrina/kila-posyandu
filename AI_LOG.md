@@ -85,4 +85,24 @@
   - `npm run lint`: **Lulus** (0 error, 0 warning).
   - `npx tsc --noEmit`: **Lulus** (0 error).
   - `npm run build`: **Lulus** — 21 rute terkompilasi dengan `cacheComponents: true` & `partialPrefetching: true`, dan `/api/auth/[...all]` terdeteksi `ƒ (Dynamic)`.
-- **Status Verifikasi Manusia:** Menunggu tinjauan manusia atas draf `prisma/schema.prisma` (15 model) sebelum menjalankan `prisma migrate` pada Fase 2. Tidak ada kredensial atau isi `.env.local` yang dibaca maupun dicatat.
+- **Status Verifikasi Manusia:** Draf `prisma/schema.prisma` telah ditinjau dan disetujui untuk dilanjutkan ke migrasi Fase 2 (`T-05`). Tidak ada kredensial atau isi `.env.local` yang dibaca maupun dicatat.
+
+---
+
+## 5. Fase 2 — Migrasi Awal Neon, Seed Data Fiktif & Unit Test WHO (`T-05`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-1-db-auth-setup`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Menjalankan migrasi awal `init_kila_schema` ke Neon PostgreSQL, membuat `prisma/seed.ts` idempoten dengan data fiktif (4 Posyandu, akun demo ter-hash Better Auth, stok master & Posyandu, jadwal, literasi, cara kerja, standar WHO, balita + consent UU PDP, kunjungan Z-score WHO, dan rujukan), memasang Vitest (MIT), menulis unit test deterministik `src/lib/whoCalculator.test.ts`, menjalankan verifikasi penuh, dan memperbarui timeline serta AI log.
+- **Paket Baru & Audit Lisensi:**
+  - `vitest@^4.1.12` (dev) — **MIT** (dipilih `^4` agar kompatibel penuh dengan `@types/node@^20` tanpa konflik peer).
+- **File Baru / Diubah:** `prisma/migrations/20261228111810_init_kila_schema/migration.sql`, `prisma/migrations/migration_lock.toml`, `prisma/seed.ts`, `src/lib/whoCalculator.test.ts`, `package.json`, `package-lock.json`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+- **Verifikasi Otomatis:**
+  - `npx prisma validate` & `npm run db:migrate -- --name init_kila_schema`: **Lulus** (migrasi `20261228111810_init_kila_schema` diterapkan ke Neon PostgreSQL).
+  - `npm run db:seed` (dijalankan 2 kali berturut-turut): **Lulus & idempoten** (kredensial demo hanya dicetak ke stdout terminal, tidak di kode frontend maupun log ini).
+  - `npm run test` (`vitest run`): **Lulus** — 13/13 unit test deterministik `src/lib/whoCalculator.test.ts` lolos.
+  - `npm run lint`: **Lulus** (0 error, 0 warning).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** (21/21 rute terkompilasi, `/api/auth/[...all]` `ƒ Dynamic`).
+- **Status Verifikasi Manusia:** Menunggu review PR oleh tim sebelum merge ke `main` dan lanjut ke Fase 3 (REST API & Auth/RBAC server). Tidak ada data pribadi nyata maupun isi `.env`/`.env.local` yang dibaca atau disimpan.

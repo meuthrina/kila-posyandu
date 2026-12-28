@@ -21,6 +21,7 @@ import {
   parseCreateVisitPayload,
   parseMonthRange,
   parseRequestOtpPayload,
+  parseUpdateWhoStandardPayload,
   parseVerifyOtpPayload,
 } from "./validators";
 
@@ -154,5 +155,17 @@ describe("validators — validasi ketat payload UU PDP, antropometri, dan OTP", 
     expect(parseVerifyOtpPayload({ phone: "081234567890", code: "123456" }).ok).toBe(true);
     expect(parseMonthRange("2026-13").ok).toBe(false);
     expect(parseMonthRange("2026-12").ok).toBe(true);
+  });
+
+  // Menguji validasi ambang WHO (lowThresholdSd tidak boleh > highThresholdSd) & kasus batas CSV tab/newline
+  it("parseUpdateWhoStandardPayload menolak ambang terbalik dan sanitizeCsvCell menangani tab/baris baru", () => {
+    expect(
+      parseUpdateWhoStandardPayload({ lowThresholdSd: 2.0, highThresholdSd: -2.0 }).ok
+    ).toBe(false);
+    expect(
+      parseUpdateWhoStandardPayload({ lowThresholdSd: -2.0, highThresholdSd: 1.0 }).ok
+    ).toBe(true);
+    expect(sanitizeCsvCell("\t=CMD()")).toBe("'\t=CMD()");
+    expect(sanitizeCsvCell("baris 1\nbaris 2")).toBe("\"baris 1\nbaris 2\"");
   });
 });

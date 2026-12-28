@@ -89,14 +89,14 @@ Skala risiko awal: **Rendah (R)**, **Sedang (S)**, **Tinggi (T)**.
 
 - **Repositori & Deploy:** `github.com/meuthrina/kila-posyandu` | `kila-posyandu.vercel.app`
 
-| Kontrol / Komponen                 | Status Prototipe v1 Saat Ini                                                                | Target Tahap Full-Stack / Produksi                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Kalkulator WHO (BB/U, TB/U, BB/TB) | Simulasi deterministik _client-side_ (`src/lib/whoCalculator.ts`).                          | Verifikasi silang tabel resmi Permenkes No. 2/2020 + _unit test_ lengkap.                   |
-| Autentikasi & RBAC                 | Simulasi _hardcoded_ plain text di state klien.                                             | Autentikasi server, _password hashing_ (bcrypt/argon2), _middleware_ RBAC & proteksi sesi.  |
-| KMS Digital (No. Telepon + OTP)    | Verifikasi OTP simulasi di sisi klien + _masking_ identitas.                                | OTP server-side dengan _expiry_, _rate limiting_, dan log anti-penyalahgunaan.              |
-| Penyimpanan Data & Mode Offline    | _Mock data_ + `localStorage` di browser.                                                    | Database relasional **PostgreSQL/Prisma** + sinkronisasi aman & pembersihan draf lokal.     |
-| `AI_LOG.md` & Version Control      | File `AI_LOG.md`, `AGENTS.md`, dan `LICENSE` sudah tersedia; _branch protection_ disiapkan. | Log diperbarui setiap sesi kerja AI + bukti PR review & test case.                          |
-| Uji Pengguna Simulasi & WCAG       | Rencana/berjalan bertahap pada komponen UI.                                                 | Dokumentasi skenario uji (persona AI & kelompok lain) + audit kontras/keyboard WCAG 2.1 AA. |
+| Kontrol / Komponen                 | Status Implementasi Full-Stack (Fase 5)                                                       | Peningkatan Tahap Produksi Nyata (Pasca-Demo)                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Kalkulator WHO (BB/U, TB/U, BB/TB) | Deterministik server & klien (`src/lib/whoCalculator.ts`) + 13 unit test batas `-3` s.d. `+3 SD`. | Verifikasi silang klinis berkala terhadap lampiran resmi Permenkes No. 2/2020.                    |
+| Autentikasi & RBAC                 | Better Auth + Prisma (`scrypt`), cookie `HttpOnly`, guard server `401`/`403` & guard UI.      | Batasi pendaftaran publik akun `KADER` dengan alur persetujuan/aktivasi oleh `ADMIN` Puskesmas.   |
+| KMS Digital (No. Telepon + OTP)    | OTP 6 digit server-side (`scrypt` + `timingSafeEqual`), DB-backed rate limit, anti-enumeration. | Tingkatkan `hashGuardianPhone` dari SHA-256 prefiks statis ke **HMAC-SHA256 + server pepper/secret** & integrasi gateway SMS/WA resmi ber-DPA. |
+| Penyimpanan Data & Mode Offline    | Neon PostgreSQL + Prisma (15 tabel) + `localStorage` sync queue terisolasi (`userId:posyanduId`) + peringatan perangkat bersama. | Audit retensi data & backup terenkripsi berkala sesuai UU PDP No. 27/2022.                        |
+| Keamanan Web & CSV                 | HTTP Security Headers (`next.config.ts`), sanitasi CSV anti formula-injection, `/api/health`, tanpa kredensial hardcoded di `src/`. | Penetration test & pemantauan `npm audit` berkala (upgrade Prisma major saat didukung Better Auth). |
+| `AI_LOG.md` & Version Control      | `AI_LOG.md` (§1–§9), `timeline-pengembangan.md` (`T-00`–`T-09`), `changelog-keputusan.md` (`ADR-001`–`ADR-009`), `LICENSE`. | PR review berkelanjutan & arsip bukti uji simulasi pengguna akhir.                                |
 
 ---
 

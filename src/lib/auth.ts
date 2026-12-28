@@ -3,6 +3,7 @@
  * Acuan: docs/context/arsitektur-db-api.md (Bagian 1A, 2A, 3),
  *        docs/context/changelog-keputusan.md (ADR-004),
  *        docs/context/audit-etika-AI.md (R2 — tanpa kredensial hardcoded).
+ * Catatan Vercel: Mendukung BETTER_AUTH_URL, Vercel Production URL, dan Vercel Preview URL.
  */
 
 import { betterAuth } from "better-auth";
@@ -10,9 +11,39 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { prisma } from "@/lib/prisma";
 
+// Menentukan baseURL dinamis agar kompatibel di lokal, Vercel Production, dan Vercel Preview
+function resolveAuthBaseUrl(): string | undefined {
+  if (process.env.BETTER_AUTH_URL) {
+    return process.env.BETTER_AUTH_URL;
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
+  }
+  return undefined;
+}
+
+// Menyusun daftar origin tepercaya untuk proteksi CSRF/Origin Better Auth di lokal & Vercel
+function resolveTrustedOrigins(): string[] {
+  const origins = new Set<string>(["http://localhost:3000"]);
+  if (process.env.BETTER_AUTH_URL) {
+    origins.add(process.env.BETTER_AUTH_URL);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    origins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  return Array.from(origins);
+}
+
 // Instance utama Better Auth di sisi server dengan peran RBAC KADER | ADMIN dan posyanduId
 export const auth = betterAuth({
-  baseURL: process.env.BETTER_AUTH_URL,
+  baseURL: resolveAuthBaseUrl(),
+  trustedOrigins: resolveTrustedOrigins(),
   secret: process.env.BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, {
     provider: "postgresql",

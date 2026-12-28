@@ -113,10 +113,13 @@ export default function AdminStandarWhoPage() {
       <div className="neu-surface-sm rounded-3xl p-4 flex items-start gap-3 text-xs text-[#543D48]">
         <ShieldCheck className="w-5 h-5 text-[#B53D65] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          Kalkulasi BB/U, TB/U, dan BB/TB adalah <strong>algoritma deterministik (bukan AI)</strong>{" "}
-          yang berfungsi sebagai indikasi skrining awal, bukan diagnosis klinis
-          final. Setiap perubahan ambang mencatat identitas pembaru dan waktu
-          pembaruan untuk audit Puskesmas.
+          Kalkulasi BB/U, TB/U, dan BB/TB adalah{" "}
+          <strong>algoritma deterministik (bukan AI)</strong> yang berfungsi
+          sebagai indikasi skrining awal, bukan diagnosis klinis final. Halaman
+          ini mengelola <strong>metadata referensi &amp; catatan audit Puskesmas</strong>;
+          rumus Z-score inti di server tetap mengunci standar deterministik
+          Permenkes RI No. 2/2020 agar perubahan teks tidak merusak hasil
+          skrining lintas Posyandu.
         </p>
       </div>
 

@@ -1,0 +1,385 @@
+// Skema Database Prisma — KILA Posyandu (PostgreSQL Neon)
+// Acuan: docs/context/arsitektur-db-api.md (Bagian 1 — 15 Model),
+//        docs/context/changelog-keputusan.md (ADR-002 s.d. ADR-006),
+//        docs/context/audit-etika-AI.md (UU PDP No. 27/2022 & WHO deterministik non-AI).
+
+generator client {
+  // Generator Prisma Client standar untuk TypeScript/Next.js
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Provider PostgreSQL dengan pooled URL (runtime) dan unpooled URL (migrasi Neon)
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+// Peran RBAC pengguna terautentikasi (Kader Posyandu vs Administrator Puskesmas)
+enum UserRole {
+  KADER
+  ADMIN
+}
+
+// Jenis kelamin balita untuk kalkulasi indikator antropometri WHO (Permenkes No. 2/2020)
+enum ChildGender {
+  L
+  P
+}
+
+// Status tindak lanjut rujukan balita berisiko ke Puskesmas/RSUD
+enum ReferralStatus {
+  OPEN
+  FOLLOWED_UP
+  CLOSED
+}
+
+// Kategori katalog master stok yang dikelola eksklusif oleh Administrator Puskesmas
+enum StockCategory {
+  VAKSIN
+  VITAMIN
+  OBAT
+}
+
+// Status ketersediaan stok di masing-masing Posyandu
+enum StockStatus {
+  TERSEDIA
+  TERBATAS
+  HABIS
+}
+
+// Status pelaksanaan jadwal kegiatan Posyandu
+enum ScheduleStatus {
+  TERJADWAL
+  SELESAI
+  DIBATALKAN
+}
+
+// Target audiens tahapan panduan pada halaman Cara Kerja
+enum HowItWorksAudience {
+  PUBLIK
+  KADER
+  PUSKESMAS
+}
+
+// Indikator skrining pertumbuhan deterministik WHO (bukan AI)
+enum WhoIndicator {
+  BBU
+  TBU
+  BBTB
+}
+
+// ============================================================================
+// A. AUTENTIKASI & SESI (Better Auth + Prisma Adapter)
+// ============================================================================
+
+// Model akun pengguna KILA (Kader terkunci pada posyanduId; Admin lintas Posyandu)
+model User {
+  id                  String          @id
+  name                String
+  email               String          @unique
+  emailVerified       Boolean         @default(false)
+  image               String?
+  role                UserRole        @default(KADER)
+  posyanduId          String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  posyandu            Posyandu?       @relation(fields: [posyanduId], references: [id], onDelete: SetNull)
+  sessions            Session[]
+  accounts            Account[]
+  recordedVisits      Visit[]         @relation("VisitRecordedBy")
+  markedReferrals     Referral[]      @relation("ReferralMarkedBy")
+  updatedStocks       PosyanduStock[] @relation("PosyanduStockUpdatedBy")
+  createdSchedules    Schedule[]      @relation("ScheduleCreatedBy")
+  authoredArticles    Article[]       @relation("ArticleAuthor")
+  updatedWhoStandards WhoStandard[]   @relation("WhoStandardUpdatedBy")
+
+  @@index([posyanduId])
+  @@map("user")
+}
+
+// Model sesi autentikasi aktif yang dikelola Better Auth (cookie HttpOnly)
+model Session {
+  id        String   @id
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+// Model kredensial ter-hash dan provider autentikasi Better Auth (tanpa plain text)
+model Account {
+  id                    String    @id
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+// Model token verifikasi standar Better Auth
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ============================================================================
+// B. DOMAIN MULTI-POSYANDU & LAYANAN KESEHATAN
+// ============================================================================
+
+// Model unit Posyandu (multi-wilayah, tidak terkunci hanya pada 1 RW atau 1 kota)
+model Posyandu {
+  id        String          @id @default(cuid())
+  code      String          @unique
+  name      String
+  rw        String
+  kelurahan String
+  kecamatan String
+  city      String
+  address   String
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+
+  users     User[]
+  children  Child[]
+  visits    Visit[]
+  referrals Referral[]
+  stocks    PosyanduStock[]
+  schedules Schedule[]
+
+  @@index([isActive, city])
+}
+
+// Model data balita dengan penyamaran identitas publik & pencatatan consent UU PDP
+model Child {
+  id                 String      @id @default(cuid())
+  kmsCode            String      @unique
+  fullName           String
+  maskedName         String
+  gender             ChildGender
+  birthDate          DateTime
+  guardianName       String
+  guardianPhoneHash  String
+  guardianPhoneLast4 String
+  allergies          String?
+  posyanduId         String
+  consentGiven       Boolean     @default(false)
+  consentAt          DateTime
+  consentTextVersion String
+  createdAt          DateTime    @default(now())
+
+  posyandu           Posyandu    @relation(fields: [posyanduId], references: [id], onDelete: Restrict)
+  visits             Visit[]
+  referrals          Referral[]
+
+  @@index([posyanduId])
+  @@index([guardianPhoneHash])
+}
+
+// Model kunjungan Sekali Catat (idempoten via clientMutationId & Z-score WHO deterministik)
+model Visit {
+  id               String     @id @default(cuid())
+  clientMutationId String?    @unique
+  childId          String
+  posyanduId       String
+  recordedById     String
+  visitDate        DateTime
+  ageMonths        Int
+  weightKg         Float
+  heightCm         Float
+  headCircCm       Float?
+  muacCm           Float?
+  zBbu             Float
+  zTbu             Float
+  zBbtb            Float
+  statusBbu        String
+  statusTbu        String
+  statusBbtb       String
+  whoVersion       String
+  givenItems       String[]   @default([])
+  notes            String?
+  createdAt        DateTime   @default(now())
+
+  child            Child      @relation(fields: [childId], references: [id], onDelete: Cascade)
+  posyandu         Posyandu   @relation(fields: [posyanduId], references: [id], onDelete: Restrict)
+  recordedBy       User       @relation("VisitRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  referrals        Referral[]
+
+  @@index([childId, visitDate])
+  @@index([posyanduId, visitDate])
+}
+
+// Model penandaan rujukan balita berisiko oleh Administrator Puskesmas / Bidan
+model Referral {
+  id             String         @id @default(cuid())
+  childId        String
+  visitId        String?
+  posyanduId     String
+  markedById     String
+  reason         String
+  targetFacility String
+  status         ReferralStatus @default(OPEN)
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  child          Child          @relation(fields: [childId], references: [id], onDelete: Cascade)
+  visit          Visit?         @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  posyandu       Posyandu       @relation(fields: [posyanduId], references: [id], onDelete: Restrict)
+  markedBy       User           @relation("ReferralMarkedBy", fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@index([posyanduId, status])
+  @@index([childId])
+}
+
+// Model tantangan OTP 6 digit server-side untuk akses KMS Digital publik (ter-hash & terbatas)
+model OtpChallenge {
+  id          String    @id @default(cuid())
+  phoneHash   String
+  codeHash    String
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  consumedAt  DateTime?
+  ipAddress   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([phoneHash, expiresAt])
+  @@index([ipAddress, createdAt])
+}
+
+// ============================================================================
+// C. STOK, JADWAL & KONTEN CMS ADMIN
+// ============================================================================
+
+// Model katalog master jenis vaksin, vitamin, dan obat (sumber dropdown stok Kader)
+model MasterStock {
+  id             String          @id @default(cuid())
+  code           String          @unique
+  name           String
+  category       StockCategory
+  unit           String
+  minAgeMonths   Int?
+  description    String?
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+
+  posyanduStocks PosyanduStock[]
+}
+
+// Model stok aktif per Posyandu dengan kunci unik gabungan (posyanduId, masterStockId)
+model PosyanduStock {
+  id            String      @id @default(cuid())
+  posyanduId    String
+  masterStockId String
+  quantity      Int         @default(0)
+  lowThreshold  Int         @default(10)
+  status        StockStatus @default(TERSEDIA)
+  updatedById   String
+  updatedAt     DateTime    @updatedAt
+
+  posyandu      Posyandu    @relation(fields: [posyanduId], references: [id], onDelete: Cascade)
+  masterStock   MasterStock @relation(fields: [masterStockId], references: [id], onDelete: Restrict)
+  updatedBy     User        @relation("PosyanduStockUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@unique([posyanduId, masterStockId])
+  @@index([posyanduId, status])
+}
+
+// Model jadwal kegiatan Posyandu untuk tampilan publik (/jadwal) dan kalender kader
+model Schedule {
+  id          String         @id @default(cuid())
+  posyanduId  String
+  title       String
+  eventDate   DateTime
+  startTime   String
+  endTime     String
+  location    String
+  notes       String?
+  status      ScheduleStatus @default(TERJADWAL)
+  createdById String
+  updatedAt   DateTime       @updatedAt
+
+  posyandu    Posyandu       @relation(fields: [posyanduId], references: [id], onDelete: Cascade)
+  createdBy   User           @relation("ScheduleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([posyanduId, eventDate])
+}
+
+// Model artikel literasi kesehatan 1000 HPK yang dikelola Admin & tampil di /literasi
+model Article {
+  id              String    @id @default(cuid())
+  slug            String    @unique
+  title           String
+  category        String
+  excerpt         String
+  content         String
+  referenceSource String?
+  isPublished     Boolean   @default(false)
+  authorId        String
+  publishedAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  author          User      @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([isPublished, publishedAt])
+}
+
+// Model tahapan panduan pada halaman Cara Kerja yang dikelola CMS Admin
+model HowItWorksStep {
+  id          String             @id @default(cuid())
+  stepOrder   Int
+  title       String
+  description String
+  audience    HowItWorksAudience
+  isActive    Boolean            @default(true)
+  updatedAt   DateTime           @updatedAt
+
+  @@index([audience, stepOrder])
+}
+
+// Model metadata & ambang referensi skrining WHO (Permenkes No. 2/2020 — non-AI)
+model WhoStandard {
+  id              String       @id @default(cuid())
+  indicator       WhoIndicator
+  version         String
+  lowThresholdSd  Float
+  highThresholdSd Float
+  label           String
+  note            String
+  updatedById     String
+  updatedAt       DateTime     @updatedAt
+
+  updatedBy       User         @relation("WhoStandardUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@unique([indicator, version, label])
+  @@index([indicator, version])
+}

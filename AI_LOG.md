@@ -65,3 +65,24 @@
 - `npm run lint` (`eslint`): **Lulus** (0 error, 0 warning).
 - `npx tsc --noEmit`: **Lulus** (0 TypeScript error).
 - `npm run build` (`next build` dengan Turbopack & Cache Components): **Lulus** — seluruh 18 rute berhasil dikompilasi dan di-prerender secara statis.
+
+---
+
+## 4. Fase 1 — Setup Infrastruktur Prisma ORM & Better Auth (`T-04`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-1-db-auth-setup`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Audit dokumentasi Next.js `16.5.1` (`cacheComponents` & `partialPrefetching`), menyiapkan `.env.example`, mengusulkan dan memasang Prisma + Better Auth kompatibel dengan Next.js `16.5.1` + React `19.3.1`, membuat `src/lib/prisma.ts`, `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/app/api/auth/[...all]/route.ts`, menyusun draf 15 model `prisma/schema.prisma` sesuai `docs/context/arsitektur-db-api.md`, menambahkan script `db:generate`/`db:migrate`/`db:seed`, dan berhenti sebelum `prisma migrate`.
+- **Paket Baru & Audit Lisensi:**
+  - `prisma@^6.19.3` (dev) & `@prisma/client@^6.19.3` — **Apache-2.0** (dipilih `6.x` karena `better-auth@1.7.32` mendukung peer Prisma `^5 || ^6 || ^7`, bukan `8.x`, dan mendukung `directUrl` Neon langsung di `schema.prisma`).
+  - `better-auth@^1.7.32` — **MIT**.
+  - `tsx@^4.23.16` (dev) — **MIT** (untuk eksekusi `db:seed` di Fase 2).
+- **File Baru / Diubah:** `.env.example`, `.gitignore` (`!.env.example`), `package.json`, `package-lock.json`, `prisma/schema.prisma`, `src/lib/prisma.ts`, `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/app/api/auth/[...all]/route.ts`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+- **Verifikasi Otomatis:**
+  - `npx prisma validate` (memakai placeholder env sementara, tanpa membaca `.env.local`): **Lulus**.
+  - `npm run db:generate`: **Lulus** (Prisma Client `v6.19.3` terbentuk).
+  - `npm run lint`: **Lulus** (0 error, 0 warning).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** — 21 rute terkompilasi dengan `cacheComponents: true` & `partialPrefetching: true`, dan `/api/auth/[...all]` terdeteksi `ƒ (Dynamic)`.
+- **Status Verifikasi Manusia:** Menunggu tinjauan manusia atas draf `prisma/schema.prisma` (15 model) sebelum menjalankan `prisma migrate` pada Fase 2. Tidak ada kredensial atau isi `.env.local` yang dibaca maupun dicatat.

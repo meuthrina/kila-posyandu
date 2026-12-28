@@ -80,6 +80,7 @@ Sebelum mengedit kode, menambah dependency, mengubah skema data, atau membuat ar
 - **Verifikasi sebelum selesai:** jalankan pemeriksaan yang relevan sesuai perubahan, minimal `npm run lint`, `npx tsc --noEmit`, dan `npm run build` untuk perubahan kode fungsional.
 - **`AI_LOG.md` (wajib):** setelah menyelesaikan tugas bermakna yang dibantu AI, tambahkan entri baru berisi tanggal, alat/model AI, ringkasan prompt, file yang diubah, dan status verifikasi manusia.
 - **`README.md`:** perbarui jika ada perubahan cara menjalankan proyek, struktur folder, fitur, atau keterbatasan yang diketahui.
+- **`docs/context/timeline-pengembangan.md` (wajib):** setiap selesai mengimplementasikan fitur, migrasi DB, endpoint API, perbaikan bug, atau pengujian bermakna, tambahkan baris baru secara kronologis (ID berurutan, tanggal aktual, branch/commit bila tersedia, penjelasan, file berubah/baru, hasil/dampak, bukti verifikasi aktual tanpa dikarang, PIC & ref. `AI_LOG.md`, aspek audit, dan status).
 
 ## 6. Available Skills (`.agents/skills/`)
 

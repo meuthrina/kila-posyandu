@@ -1,11 +1,46 @@
+/**
+ * Halaman Tentang KILA (`/tentang`) dengan jumlah Posyandu aktif dari `/api/public/posyandu`.
+ * Acuan: docs/context/proposal-kila.md, docs/context/audit-etika-AI.md (WHO deterministik non-AI & UU PDP).
+ */
+
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
 
+// Teks rujukan resmi & disclaimer skrining awal WHO (Permenkes No. 2/2020 — non-AI)
+const WHO_REFERENCE_DOC =
+  "Permenkes RI No. 2 Tahun 2020 tentang Standar Antropometri Anak (Kurva Pertumbuhan WHO 2006)";
+const WHO_CLINICAL_DISCLAIMER =
+  "Hasil kalkulasi Z-score berdasarkan kurva standar antropometri WHO merupakan perhitungan deterministik untuk indikasi skrining awal, BUKAN diagnosis medis final dan BUKAN fitur AI. Konfirmasikan hasil dengan Bidan Desa atau Dokter Puskesmas.";
+
+// Halaman profil KILA, kepatuhan privasi UU PDP, dan standar skrining WHO
 export default function TentangPage() {
-  const { posyanduList, whoStandards } = useKila();
+  // State jumlah unit Posyandu aktif dari endpoint publik
+  const [posyanduCount, setPosyanduCount] = useState<number | null>(null);
+
+  // Memuat jumlah Posyandu aktif dari GET /api/public/posyandu
+  useEffect(() => {
+    let cancelled = false;
+    const loadCount = async () => {
+      try {
+        const res = await fetch("/api/public/posyandu");
+        if (!res.ok) return;
+        const json = (await res.json()) as { data?: Array<{ id: string }> };
+        if (!cancelled) {
+          setPosyanduCount(json.data?.length ?? 0);
+        }
+      } catch {
+        // Biarkan fallback indikator saat jaringan gagal
+      }
+    };
+
+    void loadCount();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -27,14 +62,14 @@ export default function TentangPage() {
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <div className="neu-surface-sm rounded-3xl p-6 space-y-2">
           <p className="text-2xl font-extrabold text-[#B53D65] tabular-nums">
-            {posyanduList.length} Posyandu
+            {posyanduCount === null ? "— Posyandu" : `${posyanduCount} Posyandu`}
           </p>
           <p className="text-sm font-bold text-[#24151C]">
             Jangkauan Multi-Wilayah
           </p>
           <p className="text-xs text-[#543D48] leading-relaxed">
             Mendukung pengelolaan terpisah per RW sekaligus agregasi otomatis
-            untuk supervisi Puskesmas Kota Cilegon.
+            untuk supervisi Puskesmas tanpa mengunci satu kota saja.
           </p>
         </div>
 
@@ -72,10 +107,10 @@ export default function TentangPage() {
               Acuan Standar Antropometri &amp; Disclaimer Medis
             </h2>
             <p className="text-xs font-semibold text-[#B53D65]">
-              Rujukan: {whoStandards.referenceDoc}
+              Rujukan: {WHO_REFERENCE_DOC}
             </p>
             <p className="text-xs text-[#543D48] leading-relaxed">
-              {whoStandards.clinicalDisclaimer}
+              {WHO_CLINICAL_DISCLAIMER}
             </p>
           </div>
         </div>
@@ -91,9 +126,9 @@ export default function TentangPage() {
           </h2>
           <p className="text-xs text-[#543D48] max-w-xl leading-relaxed">
             Dikembangkan dengan mengacu pada ACM Code of Ethics 2018 dan SE
-            Menkominfo No. 9 Tahun 2023 tentang Etika Kecerdasan Artifisial:
-            setiap hasil kalkulasi WHO bersifat pendukung keputusan klinis,
-            bukan pengganti tenaga kesehatan.
+            Menkominfo No. 9 Tahun 2023: setiap hasil kalkulasi WHO bersifat
+            pendukung keputusan klinis deterministik, bukan pengganti tenaga
+            kesehatan.
           </p>
         </div>
         <Link

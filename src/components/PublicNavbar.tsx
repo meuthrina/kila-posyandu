@@ -1,6 +1,13 @@
+/**
+ * Navbar portal publik KILA (8 menu) dengan status autentikasi Better Auth real-time.
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2A & 2B),
+ *        docs/context/changelog-keputusan.md (ADR-004 — Better Auth),
+ *        AGENTS.md (Peta Navigasi & RBAC).
+ */
+
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -15,9 +22,10 @@ import {
   Syringe,
   X,
 } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
+import { signOut, useSession } from "@/lib/auth-client";
 import KilaBrand from "@/components/KilaBrand";
 
+// Daftar 7 tautan navigasi publik utama pada bilah atas
 const PUBLIC_NAV_LINKS = [
   { path: "/", label: "Beranda" },
   { path: "/tentang", label: "Tentang" },
@@ -28,6 +36,7 @@ const PUBLIC_NAV_LINKS = [
   { path: "/mitra", label: "Mitra" },
 ] as const;
 
+// Daftar menu manajemen khusus Kader yang tampil di dalam Profile Dropdown setelah login
 const KADER_MANAGEMENT_LINKS = [
   { path: "/kader/sekali-catat", label: "Sekali Catat", icon: ClipboardList },
   { path: "/kader/stok", label: "Kelola Stok & Imunisasi", icon: Syringe },
@@ -35,25 +44,90 @@ const KADER_MANAGEMENT_LINKS = [
   { path: "/kader/rekap", label: "Rekap Bulanan", icon: FileText },
 ] as const;
 
+// Tipe ringkas unit Posyandu untuk menampilkan label penugasan Kader di navbar
+interface PublicPosyanduOption {
+  id: string;
+  name: string;
+}
+
+// Komponen navbar publik dengan integrasi sesi Better Auth (useSession & signOut)
 export default function PublicNavbar() {
+  // Hook routing Next.js App Router
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout } = useKila();
+  // Membaca sesi Better Auth aktif di sisi klien
+  const { data: session, isPending } = useSession();
 
+  // State buka/tutup dropdown profil desktop & drawer mobile
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // State cache nama Posyandu penugasan Kader hasil lookup API publik
+  const [posyanduLookup, setPosyanduLookup] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  // State loading proses keluar (logout)
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
+  // Normalisasi peran pengguna aktif dari sesi Better Auth
+  const rawRole = String(session?.user?.role ?? "").toUpperCase();
+  const isKader = Boolean(session?.user) && rawRole === "KADER";
+  const isAdmin = Boolean(session?.user) && rawRole === "ADMIN";
+  const userName = session?.user?.name ?? "Pengguna";
+  const userPosyanduId =
+    typeof session?.user?.posyanduId === "string" ? session.user.posyanduId : null;
+  // Nama Posyandu aktif diturunkan dari hasil lookup yang cocok dengan userPosyanduId
+  const posyanduName =
+    isKader && userPosyanduId && posyanduLookup?.id === userPosyanduId
+      ? posyanduLookup.name
+      : null;
+
+  // Memuat nama Posyandu penugasan Kader dari endpoint publik bila posyanduId tersedia
+  useEffect(() => {
+    if (!isKader || !userPosyanduId) return;
+
+    let cancelled = false;
+    // Mengambil daftar Posyandu aktif untuk mencocokkan nama penugasan Kader
+    const loadPosyanduName = async () => {
+      try {
+        const res = await fetch("/api/public/posyandu");
+        if (!res.ok) return;
+        const json = (await res.json()) as { data?: PublicPosyanduOption[] };
+        const matched = json.data?.find((p) => p.id === userPosyanduId);
+        if (!cancelled && matched) {
+          setPosyanduLookup({ id: userPosyanduId, name: matched.name });
+        }
+      } catch {
+        // Biarkan fallback label default bila jaringan gagal
+      }
+    };
+
+    void loadPosyanduName();
+    return () => {
+      cancelled = true;
+    };
+  }, [isKader, userPosyanduId]);
+
+  // Menutup semua menu pop-up & drawer navigasi
   const closeMenus = () => {
     setProfileDropdownOpen(false);
     setMobileNavOpen(false);
   };
 
-  const handleLogout = () => {
+  // Mengakhiri sesi Better Auth di server lalu mengarahkan ke beranda
+  const handleLogout = async () => {
     closeMenus();
-    logout();
-    router.push("/");
+    setIsLoggingOut(true);
+    try {
+      await signOut();
+      router.push("/");
+      router.refresh();
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
+  // Memeriksa apakah rute saat ini cocok dengan tautan navigasi
   const isRouteActive = (targetPath: string) => {
     if (targetPath === "/") return pathname === "/";
     return pathname === targetPath || pathname?.startsWith(`${targetPath}/`);
@@ -88,9 +162,13 @@ export default function PublicNavbar() {
           })}
         </nav>
 
-        {/* Menu ke-8: Tombol Login/Daftar ATAU Profile Dropdown Kader */}
+        {/* Menu ke-8: Tombol Login/Daftar ATAU Profile Dropdown Kader / Panel Admin */}
         <div className="flex items-center gap-2">
-          {currentUser?.role === "kader" ? (
+          {isPending ? (
+            <span className="neu-btn px-4 py-2 rounded-full text-xs font-bold text-[#6B535E]">
+              Memuat sesi...
+            </span>
+          ) : isKader ? (
             <div className="relative">
               <button
                 type="button"
@@ -100,14 +178,14 @@ export default function PublicNavbar() {
                 aria-haspopup="menu"
               >
                 <div className="w-7 h-7 rounded-full bg-[#B53D65] text-white flex items-center justify-center text-xs font-extrabold">
-                  {currentUser.name[0]?.toUpperCase() ?? "K"}
+                  {userName[0]?.toUpperCase() ?? "K"}
                 </div>
                 <div className="hidden sm:block leading-tight">
                   <span className="text-xs font-extrabold text-[#24151C] block">
-                    {currentUser.name}
+                    {userName}
                   </span>
                   <span className="text-[10px] font-semibold text-[#B53D65] block">
-                    {currentUser.posyanduName ?? "Kader Posyandu"}
+                    {posyanduName ?? "Kader Posyandu"}
                   </span>
                 </div>
                 <ChevronDown
@@ -130,10 +208,10 @@ export default function PublicNavbar() {
                   >
                     <div className="px-3 py-2.5 border-b border-[#E5D2DA]">
                       <p className="text-xs font-extrabold text-[#24151C]">
-                        {currentUser.name}
+                        {userName}
                       </p>
                       <p className="text-[11px] font-semibold text-[#B53D65] mt-0.5">
-                        Kader • {currentUser.posyanduName ?? "Kota Cilegon"}
+                        Kader • {posyanduName ?? "Posyandu Penugasan"}
                       </p>
                     </div>
 
@@ -166,18 +244,19 @@ export default function PublicNavbar() {
                       <button
                         type="button"
                         role="menuitem"
+                        disabled={isLoggingOut}
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE] transition-colors"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE] transition-colors disabled:opacity-60"
                       >
                         <LogOut className="w-4 h-4 shrink-0" />
-                        <span>Keluar</span>
+                        <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
                       </button>
                     </div>
                   </div>
                 </>
               )}
             </div>
-          ) : currentUser?.role === "admin" ? (
+          ) : isAdmin ? (
             <div className="flex items-center gap-2">
               <Link
                 href="/admin"
@@ -187,6 +266,16 @@ export default function PublicNavbar() {
                 <LayoutDashboard className="w-3.5 h-3.5" />
                 <span>Dashboard CMS</span>
               </Link>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="hidden sm:inline-flex neu-btn px-3.5 py-2.5 rounded-full text-xs font-bold text-[#A8244B] items-center gap-1.5 disabled:opacity-60"
+                aria-label="Keluar dari akun Administrator"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Keluar</span>
+              </button>
             </div>
           ) : (
             <Link
@@ -233,10 +322,10 @@ export default function PublicNavbar() {
             );
           })}
 
-          {currentUser?.role === "kader" ? (
+          {isKader ? (
             <div className="pt-2 mt-2 border-t border-[#E5D2DA] space-y-1">
               <p className="px-4 py-1 text-[10px] font-bold uppercase tracking-wider text-[#6B535E]">
-                Manajemen Kader ({currentUser.posyanduName})
+                Manajemen Kader ({posyanduName ?? "Posyandu"})
               </p>
               {KADER_MANAGEMENT_LINKS.map((item) => {
                 const Icon = item.icon;
@@ -259,14 +348,15 @@ export default function PublicNavbar() {
               })}
               <button
                 type="button"
+                disabled={isLoggingOut}
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE]"
+                className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE] disabled:opacity-60"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
-                <span>Keluar</span>
+                <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
               </button>
             </div>
-          ) : currentUser?.role === "admin" ? (
+          ) : isAdmin ? (
             <div className="pt-2 mt-2 border-t border-[#E5D2DA] space-y-1.5">
               <Link
                 href="/admin"
@@ -278,11 +368,12 @@ export default function PublicNavbar() {
               </Link>
               <button
                 type="button"
+                disabled={isLoggingOut}
                 onClick={handleLogout}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE]"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold text-[#A8244B] hover:bg-[#FCE8EE] disabled:opacity-60"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
-                <span>Keluar</span>
+                <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
               </button>
             </div>
           ) : (

@@ -1,5 +1,11 @@
+/**
+ * Halaman Beranda publik (`/`) terhubung langsung ke REST API publik KILA.
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2B) & docs/context/proposal-kila.md (Portal Publik).
+ */
+
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BarChart3,
@@ -10,9 +16,9 @@ import {
   Sparkles,
   Syringe,
 } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
 import StatusBadge from "@/components/StatusBadge";
 
+// Tiga pilar layanan cepat yang ditampilkan pada halaman Beranda
 const QUICK_PILLARS = [
   {
     title: "KMS Digital Tanpa Akun",
@@ -37,52 +43,206 @@ const QUICK_PILLARS = [
   },
 ] as const;
 
-export default function BerandaPage() {
-  const {
-    posyanduList,
-    schedules,
-    articles,
-    posyanduStocks,
-    masterStockCatalog,
-  } = useKila();
+// Tipe ringkas Posyandu dari /api/public/posyandu
+interface PublicPosyandu {
+  id: string;
+  name: string;
+  kelurahan: string;
+  city: string;
+}
 
-  const sortedSchedules = [...schedules].sort((a, b) =>
-    a.dateISO.localeCompare(b.dateISO)
-  );
-  const nextSchedule = sortedSchedules[0];
-  const nextPosyandu = posyanduList.find(
-    (p) => p.id === nextSchedule?.posyanduId
-  );
-  const publishedArticles = articles.filter((a) => a.published);
+// Tipe ringkas jadwal dari /api/public/schedules
+interface PublicSchedule {
+  id: string;
+  posyanduId: string;
+  title: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  notes: string | null;
+  status: string;
+  posyandu: {
+    name: string;
+    kelurahan: string;
+  };
+}
 
-  // Ringkasan agregat stok vaksin & vitamin lintas Posyandu Kota Cilegon
-  const stockSummary = masterStockCatalog.slice(0, 4).map((master) => {
-    const matching = posyanduStocks.filter((s) => s.masterId === master.id);
-    const totalCount = matching.reduce((acc, item) => acc + item.count, 0);
-    const posCount = matching.filter((s) => s.count > 0).length;
-    const status =
-      totalCount === 0 ? "Habis" : totalCount <= 15 ? "Terbatas" : "Tersedia";
-    return {
-      id: master.id,
-      name: master.name,
-      unit: master.unit,
-      targetAge: master.targetAge,
-      totalCount,
-      posCount,
-      status,
-    };
+// Tipe ringkas stok dari /api/public/stocks
+interface PublicStock {
+  id: string;
+  posyanduId: string;
+  quantity: number;
+  status: string;
+  masterStock: {
+    id: string;
+    name: string;
+    unit: string;
+    minAgeMonths: number | null;
+  };
+}
+
+// Tipe ringkas artikel dari /api/public/articles
+interface PublicArticle {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  publishedAt: string | null;
+}
+
+// Memformat tanggal ISO menjadi format ringkas Indonesia (contoh: 05 Des 2026)
+function formatShortIdDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   });
+}
+
+// Memetakan status enum database ke label badge UI
+function mapScheduleStatusLabel(status: string): string {
+  if (status === "SELESAI") return "Selesai";
+  if (status === "DIBATALKAN") return "Dibatalkan";
+  return "Terjadwal";
+}
+
+// Komponen halaman Beranda publik dengan pengambilan data live dari API publik
+export default function BerandaPage() {
+  // State data publik dari 4 endpoint paralel
+  const [posyanduList, setPosyanduList] = useState<PublicPosyandu[]>([]);
+  const [schedules, setSchedules] = useState<PublicSchedule[]>([]);
+  const [stocks, setStocks] = useState<PublicStock[]>([]);
+  const [articles, setArticles] = useState<PublicArticle[]>([]);
+  // State loading & error
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+
+  // Mengambil data publik secara paralel saat halaman dimuat
+  useEffect(() => {
+    let cancelled = false;
+    const loadHomeData = async () => {
+      setIsLoading(true);
+      setErrorMsg("");
+      try {
+        const [posRes, schRes, stkRes, artRes] = await Promise.all([
+          fetch("/api/public/posyandu"),
+          fetch("/api/public/schedules"),
+          fetch("/api/public/stocks"),
+          fetch("/api/public/articles"),
+        ]);
+
+        if (!posRes.ok || !schRes.ok || !stkRes.ok || !artRes.ok) {
+          throw new Error("Sebagian data publik gagal dimuat.");
+        }
+
+        const [posJson, schJson, stkJson, artJson] = (await Promise.all([
+          posRes.json(),
+          schRes.json(),
+          stkRes.json(),
+          artRes.json(),
+        ])) as [
+          { data?: PublicPosyandu[] },
+          { data?: PublicSchedule[] },
+          { data?: PublicStock[] },
+          { data?: PublicArticle[] },
+        ];
+
+        if (!cancelled) {
+          setPosyanduList(posJson.data ?? []);
+          setSchedules(schJson.data ?? []);
+          setStocks(stkJson.data ?? []);
+          setArticles(artJson.data ?? []);
+        }
+      } catch {
+        if (!cancelled) {
+          setErrorMsg("Gagal memuat data live Posyandu. Silakan muat ulang halaman.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void loadHomeData();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Jadwal terdekat yang aktif
+  const nextSchedule = schedules[0] ?? null;
+
+  // Ringkasan agregat 4 jenis stok utama lintas Posyandu
+  const stockSummary = useMemo(() => {
+    const grouped = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        unit: string;
+        minAgeMonths: number | null;
+        totalCount: number;
+        posCount: number;
+      }
+    >();
+
+    for (const s of stocks) {
+      const m = s.masterStock;
+      const existing = grouped.get(m.id);
+      if (existing) {
+        existing.totalCount += s.quantity;
+        if (s.quantity > 0) existing.posCount += 1;
+      } else {
+        grouped.set(m.id, {
+          id: m.id,
+          name: m.name,
+          unit: m.unit,
+          minAgeMonths: m.minAgeMonths,
+          totalCount: s.quantity,
+          posCount: s.quantity > 0 ? 1 : 0,
+        });
+      }
+    }
+
+    return Array.from(grouped.values())
+      .slice(0, 4)
+      .map((item) => ({
+        ...item,
+        status:
+          item.totalCount === 0
+            ? "Habis"
+            : item.totalCount <= 15
+              ? "Terbatas"
+              : "Tersedia",
+      }));
+  }, [stocks]);
 
   return (
     <div className="space-y-12">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-[#FCE8EE] text-[#A8244B] text-xs font-semibold"
+        >
+          {errorMsg}
+        </div>
+      )}
+
       {/* Framer Minimalist Hero */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
         <div className="lg:col-span-7 space-y-5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F2DCE4] text-[#9E2B52] text-xs font-bold">
             <Sparkles className="w-3.5 h-3.5" />
             <span className="tabular-nums">
-              Platform Posyandu Digital • {posyanduList.length} Posyandu Aktif di
-              Kota Cilegon
+              {isLoading
+                ? "Platform Posyandu Digital • Memuat jangkauan..."
+                : `Platform Posyandu Digital • ${posyanduList.length} Posyandu Aktif`}
             </span>
           </div>
 
@@ -91,9 +251,9 @@ export default function BerandaPage() {
           </h1>
 
           <p className="text-base sm:text-lg text-[#543D48] max-w-xl leading-relaxed">
-            KILA menghubungkan orang tua, kader Posyandu, dan Puskesmas Kota
-            Cilegon dalam satu alur pencatatan cepat, transparansi stok
-            imunisasi, serta KMS Digital berbasis OTP.
+            KILA menghubungkan orang tua, kader Posyandu, dan Puskesmas dalam
+            satu alur pencatatan cepat, transparansi stok imunisasi, serta KMS
+            Digital berbasis OTP.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -122,22 +282,30 @@ export default function BerandaPage() {
                 <CalendarIcon className="w-4 h-4" />
                 Agenda Terdekat
               </span>
-              <StatusBadge status={nextSchedule?.status ?? "Terjadwal"} />
+              <StatusBadge
+                status={
+                  nextSchedule
+                    ? mapScheduleStatusLabel(nextSchedule.status)
+                    : "Terjadwal"
+                }
+              />
             </div>
 
-            {nextSchedule ? (
+            {isLoading ? (
+              <p className="text-xs text-[#6B535E]">Memuat agenda terdekat...</p>
+            ) : nextSchedule ? (
               <>
                 <div>
-                  {nextPosyandu && (
-                    <p className="text-[11px] font-bold text-[#6B535E] mb-1">
-                      {nextPosyandu.name} • {nextPosyandu.kelurahan}
-                    </p>
-                  )}
+                  <p className="text-[11px] font-bold text-[#6B535E] mb-1">
+                    {nextSchedule.posyandu.name} • Kel.{" "}
+                    {nextSchedule.posyandu.kelurahan}
+                  </p>
                   <p className="kila-heading text-2xl font-extrabold text-[#24151C]">
                     {nextSchedule.title}
                   </p>
                   <p className="text-sm font-bold text-[#B53D65] mt-1 tabular-nums">
-                    {nextSchedule.dateISO} • {nextSchedule.timeRange}
+                    {formatShortIdDate(nextSchedule.eventDate)} •{" "}
+                    {nextSchedule.startTime}–{nextSchedule.endTime} WIB
                   </p>
                 </div>
 
@@ -146,9 +314,11 @@ export default function BerandaPage() {
                     <MapPin className="w-3.5 h-3.5 text-[#B53D65] shrink-0" />
                     {nextSchedule.location}
                   </p>
-                  <p className="text-xs text-[#543D48] pl-5">
-                    {nextSchedule.focusService}
-                  </p>
+                  {nextSchedule.notes && (
+                    <p className="text-xs text-[#543D48] pl-5">
+                      {nextSchedule.notes}
+                    </p>
+                  )}
                 </div>
               </>
             ) : (
@@ -217,38 +387,50 @@ export default function BerandaPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {stockSummary.map((item) => (
-            <div
-              key={item.id}
-              className="neu-surface-sm rounded-3xl p-5 flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-extrabold text-[#24151C]">
-                    {item.name}
-                  </p>
-                  <p className="text-[11px] text-[#6B535E] mt-0.5">
-                    Sasaran: {item.targetAge}
-                  </p>
+        {isLoading ? (
+          <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#6B535E]">
+            Memuat ringkasan ketersediaan stok...
+          </div>
+        ) : stockSummary.length === 0 ? (
+          <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#543D48]">
+            Belum ada data stok vaksin atau suplemen yang tercatat.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {stockSummary.map((item) => (
+              <div
+                key={item.id}
+                className="neu-surface-sm rounded-3xl p-5 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-extrabold text-[#24151C]">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-[#6B535E] mt-0.5">
+                      {item.minAgeMonths !== null
+                        ? `Sasaran: ≥ ${item.minAgeMonths} bulan`
+                        : "Sasaran: Balita Posyandu"}
+                    </p>
+                  </div>
+                  <StatusBadge status={item.status} />
                 </div>
-                <StatusBadge status={item.status} />
-              </div>
 
-              <div className="pt-2 border-t border-[#E6D4DC] flex items-baseline justify-between">
-                <span className="text-[11px] text-[#6B535E] tabular-nums">
-                  Tersedia di {item.posCount} Posyandu
-                </span>
-                <span className="text-lg font-extrabold text-[#24151C] tabular-nums">
-                  {item.totalCount}{" "}
-                  <span className="text-xs font-semibold text-[#6B535E]">
-                    {item.unit}
+                <div className="pt-2 border-t border-[#E6D4DC] flex items-baseline justify-between">
+                  <span className="text-[11px] text-[#6B535E] tabular-nums">
+                    Tersedia di {item.posCount} Posyandu
                   </span>
-                </span>
+                  <span className="text-lg font-extrabold text-[#24151C] tabular-nums">
+                    {item.totalCount}{" "}
+                    <span className="text-xs font-semibold text-[#6B535E]">
+                      {item.unit}
+                    </span>
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Cuplikan Literasi Terbaru */}
@@ -269,26 +451,39 @@ export default function BerandaPage() {
             Semua Artikel →
           </Link>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {publishedArticles.slice(0, 2).map((a) => (
-            <Link
-              key={a.id}
-              href="/literasi"
-              className="neu-surface-sm rounded-3xl p-5 space-y-2 block hover:-translate-y-0.5 transition-transform"
-            >
-              <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="text-[#B53D65]">{a.category}</span>
-                <span className="text-[#6B535E]">
-                  {a.date} • {a.readTime}
-                </span>
-              </div>
-              <h3 className="kila-heading text-base font-extrabold text-[#24151C]">
-                {a.title}
-              </h3>
-              <p className="text-xs text-[#543D48] line-clamp-2">{a.summary}</p>
-            </Link>
-          ))}
-        </div>
+
+        {isLoading ? (
+          <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#6B535E]">
+            Memuat artikel literasi terbaru...
+          </div>
+        ) : articles.length === 0 ? (
+          <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#543D48]">
+            Belum ada artikel literasi yang diterbitkan.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {articles.slice(0, 2).map((a) => (
+              <Link
+                key={a.id}
+                href="/literasi"
+                className="neu-surface-sm rounded-3xl p-5 space-y-2 block hover:-translate-y-0.5 transition-transform"
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-[#B53D65]">{a.category}</span>
+                  <span className="text-[#6B535E]">
+                    {formatShortIdDate(a.publishedAt)}
+                  </span>
+                </div>
+                <h3 className="kila-heading text-base font-extrabold text-[#24151C]">
+                  {a.title}
+                </h3>
+                <p className="text-xs text-[#543D48] line-clamp-2">
+                  {a.excerpt}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

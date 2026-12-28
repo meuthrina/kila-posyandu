@@ -123,3 +123,19 @@
   - `npx tsc --noEmit`: **Lulus** (0 error).
   - `npm run build`: **Lulus** — seluruh 32 rute `/api/**` terdeteksi `ƒ (Dynamic)` di Next.js `16.5.1` (`cacheComponents: true`).
 - **Status Verifikasi Manusia:** Menunggu uji smoke test negatif RBAC (`401`/`403`) & review PR oleh tim sebelum lanjut ke Fase 4 (integrasi 18 halaman frontend). Tidak ada isi `.env`/`.env.local` yang dibaca atau dicatat.
+
+---
+
+## 7. Fase 4A — Integrasi Auth UI, Portal Publik & KMS Digital OTP (`T-07`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-4a-auth-public-ui`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Audit pemetaan 18 halaman (4A vs 4B), verifikasi `upsert` `guardianPhoneHash` di `prisma/seed.ts`, menyambungkan `PublicNavbar` dan `/login` ke Better Auth (`authClient`) tanpa kredensial demo hardcoded, menyambungkan 6 halaman portal publik (`/`, `/tentang`, `/cara-kerja`, `/jadwal`, `/literasi`, `/mitra`) ke `/api/public/**`, serta menyambungkan `/cek-kms` ke `POST /api/public/kms/request-otp` & `verify-otp` (tanpa generate OTP klien, banner `demoOtp` server-side sesuai `ADR-005`, `maskedName`, kurva WHO & disclaimer deterministik non-AI) tanpa menyentuh halaman `/kader/**` maupun `/admin/**`.
+- **File Baru / Diubah:** `src/components/PublicNavbar.tsx`, `src/app/login/page.tsx`, `src/app/page.tsx`, `src/app/tentang/page.tsx`, `src/app/cara-kerja/page.tsx`, `src/app/jadwal/page.tsx`, `src/app/literasi/page.tsx`, `src/app/mitra/page.tsx`, `src/app/cek-kms/page.tsx`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+- **Verifikasi Otomatis:**
+  - `npm run test` (`vitest run`): **Lulus** (24/24 passed).
+  - `npm run lint`: **Lulus** (0 error, 0 warning — setelah memperbaiki 2 pola `react-hooks/set-state-in-effect`).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** (43/43 rute terkompilasi tanpa error prerender `cacheComponents`).
+- **Status Verifikasi Manusia:** Menunggu uji manual browser pada alur Login/Daftar Kader, Portal Publik, dan KMS OTP sebelum merge PR 4A dan lanjut ke Fase 4B (panel Kader & Admin). Tidak ada kredensial demo hardcoded maupun pembacaan `.env`/`.env.local`.

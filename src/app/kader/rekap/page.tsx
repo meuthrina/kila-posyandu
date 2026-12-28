@@ -1,169 +1,219 @@
+/**
+ * Halaman Rekap Bulanan Kader (`/kader/rekap`) terhubung ke `GET /api/kader/reports`
+ * dan ekspor CSV tersanitasi `GET /api/kader/reports/export`.
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2C & 3.4) & docs/context/audit-etika-AI.md (UU PDP & OWASP CSV).
+ */
+
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
-import { computeWhoAssessment, formatIdNumber } from "@/lib/whoCalculator";
-import StatusBadge from "@/components/StatusBadge";
+import { formatIdNumber, formatZScore } from "@/lib/whoCalculator";
 
-export default function KaderRekapBulananPage() {
-  const { currentUser, childrenData, whoStandards, showToast } = useKila();
-
-  const posyanduId = currentUser?.posyanduId ?? "pos-melati-04";
-  const posyanduName = currentUser?.posyanduName ?? "Posyandu Melati RW 04";
-
-  const myChildren = useMemo(
-    () => childrenData.filter((c) => c.posyanduId === posyanduId),
-    [childrenData, posyanduId]
-  );
-
-  const rowsWithStatus = useMemo(
-    () =>
-      myChildren.map((c) => {
-        const v = c.visits[0];
-        const assessment = computeWhoAssessment({
-          ageMonths: v.ageMonths,
-          gender: c.gender,
-          bb: v.bb,
-          tb: v.tb,
-          standards: whoStandards,
-        });
-        return { child: c, visit: v, status: assessment.overallStatus };
-      }),
-    [myChildren, whoStandards]
-  );
-
-  const normalCount = rowsWithStatus.filter(
-    (r) => r.status === "Normal"
-  ).length;
-  const riskCount = rowsWithStatus.filter((r) => r.status !== "Normal").length;
-
-  const handleExportCsv = () => {
-    const headers = [
-      "ID KMS",
-      "Identitas Samaran",
-      "Umur (Bln)",
-      "BB (kg)",
-      "TB (cm)",
-      "Status Skrining",
-      "Imunisasi & Vitamin",
-    ];
-    const rows = rowsWithStatus.map(({ child, visit, status }) => [
-      child.id,
-      child.maskedName,
-      String(child.ageMonths),
-      formatIdNumber(visit.bb),
-      formatIdNumber(visit.tb),
-      status,
-      visit.given.length > 0 ? visit.given.join("; ") : "-",
-    ]);
-    const csv =
-      "\uFEFF" +
-      [headers, ...rows]
-        .map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","))
-        .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `rekap-bulanan-${posyanduId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("Draf rekap bulanan Posyandu berhasil diunduh (.CSV).", "success");
+// Struktur satu baris register anonim dari GET /api/kader/reports
+interface KaderReportRow {
+  id: string;
+  visitDate: string;
+  ageMonths: number;
+  weightKg: number;
+  heightCm: number;
+  zBbu: number;
+  zTbu: number;
+  statusBbu: string;
+  statusTbu: string;
+  givenItems: string[];
+  child: {
+    kmsCode: string;
+    maskedName: string;
+    gender: "L" | "P";
   };
+}
+
+// Struktur respons ringkasan & register bulanan Kader
+interface KaderReportData {
+  summary: {
+    totalVisits: number;
+    riskTbuCount: number;
+    riskBbuCount: number;
+  };
+  register: KaderReportRow[];
+}
+
+// Komponen halaman Rekap Bulanan & Ekspor CSV Register Anonim Kader
+export default function KaderRekapPage() {
+  // Filter bulan opsional (kosong = semua periode)
+  const [monthFilter, setMonthFilter] = useState<string>("");
+  const [report, setReport] = useState<KaderReportData | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+
+  // Memuat rekap bulanan dari GET /api/kader/reports
+  const loadReport = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg("");
+    try {
+      const qs = monthFilter ? `?month=${encodeURIComponent(monthFilter)}` : "";
+      const res = await fetch(`/api/kader/reports${qs}`);
+      if (!res.ok) throw new Error("Gagal memuat laporan.");
+      const json = (await res.json()) as { data?: KaderReportData };
+      setReport(json.data ?? null);
+    } catch {
+      setErrorMsg("Gagal memuat rekap bulanan Posyandu.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [monthFilter]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadReport();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadReport]);
+
+  // URL unduh CSV tersanitasi anti formula-injection
+  const exportUrl = monthFilter
+    ? `/api/kader/reports/export?month=${encodeURIComponent(monthFilter)}`
+    : "/api/kader/reports/export";
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
-            Menu Kader • {posyanduName}
+            Register Anonim (UU PDP) • Panel Kader
           </p>
           <h1 className="kila-display text-3xl sm:text-4xl font-extrabold text-[#24151C] mt-1">
             Rekap Bulanan Posyandu
           </h1>
-          <p className="text-sm text-[#543D48] mt-1">
-            Terbentuk otomatis dari entri Sekali Catat — siap dikirim ke
-            Puskesmas tanpa menyalin ulang.
+          <p className="text-xs sm:text-sm text-[#543D48] mt-1">
+            Register otomatis tanpa salin ulang, siap diekspor ke format CSV
+            Puskesmas yang tersanitasi.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="neu-btn-primary px-5 py-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-2"
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            aria-label="Filter bulan laporan"
+            className="neu-inset rounded-2xl px-4 py-2.5 text-xs font-bold outline-none"
+          />
+          {monthFilter && (
+            <button
+              type="button"
+              onClick={() => setMonthFilter("")}
+              className="neu-btn px-3 py-2.5 rounded-2xl text-xs font-bold text-[#543D48]"
+            >
+              Semua Bulan
+            </button>
+          )}
+          <a
+            href={exportUrl}
+            className="neu-btn-primary px-5 py-2.5 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh CSV</span>
+          </a>
+        </div>
+      </section>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-[#FCE8EE] text-[#A8244B] text-xs font-semibold"
         >
-          <Download className="w-4 h-4" />
-          <span>Ekspor Laporan (.CSV)</span>
-        </button>
-      </div>
+          {errorMsg}
+        </div>
+      )}
 
-      {/* Ringkasan Cepat Register */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="neu-surface-sm rounded-3xl p-5">
-          <p className="text-xs font-bold text-[#6B535E]">
-            Balita Tercatat Bulan Ini
-          </p>
-          <p className="text-3xl font-extrabold text-[#24151C] mt-1 tabular-nums">
-            {rowsWithStatus.length}
-          </p>
+      {isLoading || !report ? (
+        <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#6B535E]">
+          Memuat rekap bulanan...
         </div>
-        <div className="neu-surface-sm rounded-3xl p-5">
-          <p className="text-xs font-bold text-[#6B535E]">
-            Pertumbuhan Normal
-          </p>
-          <p className="text-3xl font-extrabold text-[#146E4B] mt-1 tabular-nums">
-            {normalCount}
-          </p>
-        </div>
-        <div className="neu-surface-sm rounded-3xl p-5">
-          <p className="text-xs font-bold text-[#6B535E]">
-            Perlu Pantau / Risiko Pendek
-          </p>
-          <p className="text-3xl font-extrabold text-[#A8244B] mt-1 tabular-nums">
-            {riskCount}
-          </p>
-        </div>
-      </div>
+      ) : (
+        <>
+          {/* 3 Kartu KPI Ringkas */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="neu-surface-sm rounded-3xl p-5">
+              <p className="text-xs font-bold text-[#6B535E]">Total Kunjungan</p>
+              <p className="text-3xl font-extrabold text-[#24151C] mt-1 tabular-nums">
+                {report.summary.totalVisits}
+              </p>
+            </div>
+            <div className="neu-surface-sm rounded-3xl p-5">
+              <p className="text-xs font-bold text-[#6B535E]">
+                Indikasi TB/U &lt; −2 SD
+              </p>
+              <p className="text-3xl font-extrabold text-[#B53D65] mt-1 tabular-nums">
+                {report.summary.riskTbuCount}
+              </p>
+            </div>
+            <div className="neu-surface-sm rounded-3xl p-5">
+              <p className="text-xs font-bold text-[#6B535E]">
+                Indikasi BB/U &lt; −2 SD
+              </p>
+              <p className="text-3xl font-extrabold text-[#A8244B] mt-1 tabular-nums">
+                {report.summary.riskBbuCount}
+              </p>
+            </div>
+          </section>
 
-      <div className="neu-surface rounded-[28px] p-6 overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[600px]">
-          <thead>
-            <tr className="border-b border-[#E5D2DA] text-[11px] font-bold uppercase tracking-wider text-[#6B535E]">
-              <th className="py-3 px-3">ID KMS</th>
-              <th className="py-3 px-3">Identitas Samaran</th>
-              <th className="py-3 px-3">Umur</th>
-              <th className="py-3 px-3">BB / TB</th>
-              <th className="py-3 px-3">Hasil Skrining</th>
-              <th className="py-3 px-3">Pemberian</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#EFE1E7] text-xs">
-            {rowsWithStatus.map(({ child, visit, status }) => (
-              <tr key={child.id}>
-                <td className="py-3.5 px-3 font-bold text-[#24151C] tabular-nums">
-                  {child.id}
-                </td>
-                <td className="py-3.5 px-3 font-semibold text-[#24151C]">
-                  {child.maskedName}
-                </td>
-                <td className="py-3.5 px-3 text-[#543D48] tabular-nums">
-                  {child.ageMonths} bln
-                </td>
-                <td className="py-3.5 px-3 font-bold tabular-nums">
-                  {formatIdNumber(visit.bb)} kg • {formatIdNumber(visit.tb)} cm
-                </td>
-                <td className="py-3.5 px-3">
-                  <StatusBadge status={status} />
-                </td>
-                <td className="py-3.5 px-3 text-[#543D48]">
-                  {visit.given.length > 0 ? visit.given.join(", ") : "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          {/* Tabel Register Anonim */}
+          <section className="neu-surface rounded-[28px] p-6 overflow-x-auto">
+            {report.register.length === 0 ? (
+              <p className="text-xs text-[#543D48]">
+                Belum ada catatan kunjungan pada periode yang dipilih.
+              </p>
+            ) : (
+              <table className="w-full text-left border-collapse min-w-[640px]">
+                <thead>
+                  <tr className="border-b border-[#E5D2DA] text-[11px] font-bold uppercase tracking-wider text-[#6B535E]">
+                    <th className="py-3 px-3">Tanggal</th>
+                    <th className="py-3 px-3">Kode KMS / Nama Samaran</th>
+                    <th className="py-3 px-3">Usia</th>
+                    <th className="py-3 px-3">BB / TB</th>
+                    <th className="py-3 px-3">BB/U</th>
+                    <th className="py-3 px-3">TB/U</th>
+                    <th className="py-3 px-3">Imunisasi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE1E7] text-xs">
+                  {report.register.map((row) => (
+                    <tr key={row.id}>
+                      <td className="py-3 px-3 font-bold tabular-nums">
+                        {row.visitDate.slice(0, 10)}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-extrabold text-[#24151C] block">
+                          {row.child.maskedName}
+                        </span>
+                        <span className="text-[11px] text-[#6B535E]">
+                          {row.child.kmsCode} • {row.child.gender}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 tabular-nums">{row.ageMonths} bln</td>
+                      <td className="py-3 px-3 font-bold tabular-nums">
+                        {formatIdNumber(row.weightKg)} kg / {formatIdNumber(row.heightCm)} cm
+                      </td>
+                      <td className="py-3 px-3 tabular-nums">
+                        {row.statusBbu} ({formatZScore(row.zBbu)})
+                      </td>
+                      <td className="py-3 px-3 tabular-nums">
+                        {row.statusTbu} ({formatZScore(row.zTbu)})
+                      </td>
+                      <td className="py-3 px-3">
+                        {row.givenItems.length > 0 ? row.givenItems.join(", ") : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

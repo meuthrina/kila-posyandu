@@ -1,167 +1,244 @@
+/**
+ * Halaman CMS Standar Penilaian WHO khusus Admin (`/admin/standar-who`) terhubung ke
+ * `GET /api/admin/who-standards` dan `PATCH /api/admin/who-standards/[id]`.
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2D — audit updatedById & updatedAt),
+ *        docs/context/audit-etika-AI.md (R1 — WHO deterministik Permenkes No. 2/2020, bukan AI).
+ */
+
 "use client";
 
-import React from "react";
-import { useKila } from "@/context/KilaContext";
-import { INITIAL_WHO_STANDARDS } from "@/data/mockKila";
+import { useCallback, useEffect, useState } from "react";
+import { Save, ShieldCheck } from "lucide-react";
 
+// Struktur satu baris standar referensi WHO dari API Admin
+interface AdminWhoStandardRow {
+  id: string;
+  indicator: "BBU" | "TBU" | "BBTB";
+  version: string;
+  lowThresholdSd: number;
+  highThresholdSd: number;
+  label: string;
+  note: string;
+  updatedAt: string;
+  updatedBy: {
+    id: string;
+    name: string;
+    email: string;
+  };
+}
+
+// Komponen halaman CMS Standar Referensi Skrining WHO (Deterministik Non-AI)
 export default function AdminStandarWhoPage() {
-  const { whoStandards, setWhoStandards, updateWhoStandards } = useKila();
+  const [standards, setStandards] = useState<AdminWhoStandardRow[]>([]);
+  const [drafts, setDrafts] = useState<
+    Record<string, { lowThresholdSd: number; highThresholdSd: number; note: string }>
+  >({});
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const handleSaveStandards = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateWhoStandards(whoStandards);
+  // Memuat seluruh ambang standar WHO dari GET /api/admin/who-standards
+  const loadStandards = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/admin/who-standards");
+      if (!res.ok) throw new Error("Gagal memuat standar WHO.");
+      const json = (await res.json()) as { data?: AdminWhoStandardRow[] };
+      const loaded = json.data ?? [];
+      setStandards(loaded);
+      const nextDrafts: Record<
+        string,
+        { lowThresholdSd: number; highThresholdSd: number; note: string }
+      > = {};
+      for (const s of loaded) {
+        nextDrafts[s.id] = {
+          lowThresholdSd: s.lowThresholdSd,
+          highThresholdSd: s.highThresholdSd,
+          note: s.note,
+        };
+      }
+      setDrafts(nextDrafts);
+    } catch {
+      setFeedback({ type: "error", text: "Gagal memuat standar referensi WHO." });
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadStandards();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadStandards]);
+
+  // Menyimpan pembaruan satu ambang standar WHO (mencatat updatedById & updatedAt di server)
+  const handleSaveRow = async (id: string) => {
+    const draft = drafts[id];
+    if (!draft) return;
+    setFeedback(null);
+    setSavingId(id);
+    try {
+      const res = await fetch(`/api/admin/who-standards/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setFeedback({ type: "error", text: json.error ?? "Gagal memperbarui standar WHO." });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: "Standar WHO berhasil diperbarui beserta jejak audit pembaru.",
+      });
+      await loadStandards();
+    } finally {
+      setSavingId(null);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
-            Parameter Klinis &amp; Regulasi
-          </p>
-          <h1 className="kila-display text-3xl font-extrabold text-[#24151C] mt-1">
-            Standar Penilaian Gizi WHO
-          </h1>
-          <p className="text-xs text-[#543D48] mt-1">
-            Mengatur ambang batas kalkulasi otomatis Z-score (BB/U, TB/U, BB/TB)
-            berdasarkan Permenkes No. 2/2020 serta teks disclaimer medis.
-          </p>
-        </div>
+      <section>
+        <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
+          Konfigurasi Referensi Klinis • Administrator
+        </p>
+        <h1 className="kila-display text-3xl font-extrabold text-[#24151C] mt-1">
+          Standar Penilaian WHO (Permenkes No. 2/2020)
+        </h1>
+      </section>
 
-        <button
-          type="button"
-          onClick={() => updateWhoStandards(INITIAL_WHO_STANDARDS)}
-          className="neu-btn px-4 py-2.5 rounded-full text-xs font-bold text-[#543D48]"
-        >
-          Kembalikan Default Permenkes
-        </button>
+      <div className="neu-surface-sm rounded-3xl p-4 flex items-start gap-3 text-xs text-[#543D48]">
+        <ShieldCheck className="w-5 h-5 text-[#B53D65] shrink-0 mt-0.5" />
+        <p className="leading-relaxed">
+          Kalkulasi BB/U, TB/U, dan BB/TB adalah <strong>algoritma deterministik (bukan AI)</strong>{" "}
+          yang berfungsi sebagai indikasi skrining awal, bukan diagnosis klinis
+          final. Setiap perubahan ambang mencatat identitas pembaru dan waktu
+          pembaruan untuk audit Puskesmas.
+        </p>
       </div>
 
-      <form
-        onSubmit={handleSaveStandards}
-        className="neu-surface rounded-[28px] p-6 space-y-5 text-xs"
-      >
-        <div>
-          <label className="block font-bold mb-1">
-            Dasar Regulasi &amp; Kurva Rujukan
-          </label>
-          <input
-            type="text"
-            value={whoStandards.referenceDoc}
-            onChange={(e) =>
-              setWhoStandards((s) => ({ ...s, referenceDoc: e.target.value }))
-            }
-            className="w-full neu-inset rounded-2xl px-4 py-3 font-semibold outline-none"
-            required
-          />
+      {feedback && (
+        <div
+          role="status"
+          className={`p-3.5 rounded-2xl text-xs font-semibold ${
+            feedback.type === "error"
+              ? "bg-[#FCE8EE] text-[#A8244B]"
+              : "bg-[#E3F5EC] text-[#146E4B]"
+          }`}
+        >
+          {feedback.text}
         </div>
+      )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block font-bold mb-1">
-              Batas Sangat Kurang / Pendek (SD)
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              value={whoStandards.severeCutoff}
-              onChange={(e) =>
-                setWhoStandards((s) => ({
-                  ...s,
-                  severeCutoff: Number(e.target.value),
-                }))
-              }
-              className="w-full neu-inset rounded-2xl px-4 py-2.5 font-extrabold tabular-nums outline-none"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">
-              Batas Risiko Stunting / Kurang (SD)
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              value={whoStandards.riskCutoff}
-              onChange={(e) =>
-                setWhoStandards((s) => ({
-                  ...s,
-                  riskCutoff: Number(e.target.value),
-                }))
-              }
-              className="w-full neu-inset rounded-2xl px-4 py-2.5 font-extrabold tabular-nums outline-none"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">
-              Ambang Peringatan Dini (SD)
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              value={whoStandards.watchCutoff}
-              onChange={(e) =>
-                setWhoStandards((s) => ({
-                  ...s,
-                  watchCutoff: Number(e.target.value),
-                }))
-              }
-              className="w-full neu-inset rounded-2xl px-4 py-2.5 font-extrabold tabular-nums outline-none"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">
-              Batas Gizi Lebih (SD)
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              value={whoStandards.overCutoff}
-              onChange={(e) =>
-                setWhoStandards((s) => ({
-                  ...s,
-                  overCutoff: Number(e.target.value),
-                }))
-              }
-              className="w-full neu-inset rounded-2xl px-4 py-2.5 font-extrabold tabular-nums outline-none"
-              required
-            />
-          </div>
+      {isLoading ? (
+        <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#6B535E]">
+          Memuat konfigurasi standar WHO...
         </div>
+      ) : (
+        <div className="space-y-4">
+          {standards.map((std) => {
+            const draft = drafts[std.id] ?? {
+              lowThresholdSd: std.lowThresholdSd,
+              highThresholdSd: std.highThresholdSd,
+              note: std.note,
+            };
+            return (
+              <div
+                key={std.id}
+                className="neu-surface rounded-[28px] p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="px-2.5 py-1 rounded-full bg-[#F2DCE4] text-[#9E2B52] text-[11px] font-bold">
+                      {std.indicator} • {std.version}
+                    </span>
+                    <h2 className="text-base font-extrabold text-[#24151C] mt-1.5">
+                      {std.label}
+                    </h2>
+                  </div>
+                  <p className="text-[11px] text-[#6B535E] tabular-nums">
+                    Diperbarui oleh <strong>{std.updatedBy.name}</strong> •{" "}
+                    {new Date(std.updatedAt).toLocaleString("id-ID")}
+                  </p>
+                </div>
 
-        <div>
-          <label className="block font-bold mb-1">
-            Disclaimer Klinis Wajib (Ditampilkan pada KMS Digital, Tentang,
-            &amp; Sekali Catat)
-          </label>
-          <textarea
-            rows={3}
-            value={whoStandards.clinicalDisclaimer}
-            onChange={(e) =>
-              setWhoStandards((s) => ({
-                ...s,
-                clinicalDisclaimer: e.target.value,
-              }))
-            }
-            className="w-full neu-inset rounded-2xl px-4 py-3 font-medium outline-none"
-            required
-          />
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold mb-1">
+                      Batas Bawah (SD)
+                    </label>
+                    <input
+                      type="number"
+                      step={0.1}
+                      value={draft.lowThresholdSd}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [std.id]: {
+                            ...draft,
+                            lowThresholdSd: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="w-full neu-inset rounded-2xl px-3 py-2 text-xs font-bold outline-none tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold mb-1">
+                      Batas Atas (SD)
+                    </label>
+                    <input
+                      type="number"
+                      step={0.1}
+                      value={draft.highThresholdSd}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [std.id]: {
+                            ...draft,
+                            highThresholdSd: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="w-full neu-inset rounded-2xl px-3 py-2 text-xs font-bold outline-none tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-6">
+                    <label className="block text-[11px] font-bold mb-1">
+                      Catatan &amp; Disclaimer Skrining
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.note}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [std.id]: { ...draft, note: e.target.value },
+                        }))
+                      }
+                      className="w-full neu-inset rounded-2xl px-3.5 py-2 text-xs font-semibold outline-none"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <button
+                      type="button"
+                      disabled={savingId === std.id}
+                      onClick={() => handleSaveRow(std.id)}
+                      className="w-full neu-btn-primary py-2.5 rounded-2xl text-xs font-bold text-white inline-flex items-center justify-center gap-1 disabled:opacity-60"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingId === std.id ? "Menyimpan..." : "Simpan"}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="neu-btn-primary px-6 py-3 rounded-full font-bold text-white"
-          >
-            Simpan Parameter Standar WHO
-          </button>
-        </div>
-      </form>
+      )}
     </div>
   );
 }

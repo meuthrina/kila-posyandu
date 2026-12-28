@@ -139,3 +139,19 @@
   - `npx tsc --noEmit`: **Lulus** (0 error).
   - `npm run build`: **Lulus** (43/43 rute terkompilasi tanpa error prerender `cacheComponents`).
 - **Status Verifikasi Manusia:** Menunggu uji manual browser pada alur Login/Daftar Kader, Portal Publik, dan KMS OTP sebelum merge PR 4A dan lanjut ke Fase 4B (panel Kader & Admin). Tidak ada kredensial demo hardcoded maupun pembacaan `.env`/`.env.local`.
+
+---
+
+## 8. Fase 4B — Integrasi Panel Kader, Offline Sync Queue & CMS Admin (`T-08`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-4b-kader-admin-offline`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Membuat RBAC layout guards untuk `/kader/**` dan `/admin/**` berbasis Better Auth, membangun helper `src/lib/offlineQueue.ts` (ADR-006) + unit test `src/lib/offlineQueue.test.ts`, menyambungkan 4 halaman Kader (`/kader/sekali-catat`, `/kader/stok`, `/kader/jadwal`, `/kader/rekap`) dan 6 halaman CMS Admin (`/admin`, `/admin/posyandu`, `/admin/master-stok`, `/admin/literasi`, `/admin/cara-kerja`, `/admin/standar-who`) ke REST API, membersihkan ketergantungan runtime `mockKila.ts`/`KilaContext`, dan menjalankan verifikasi penuh.
+- **File Baru / Diubah:** `src/app/kader/layout.tsx`, `src/components/AdminSidebarLayout.tsx`, `src/components/PublicNavbar.tsx`, `src/lib/offlineQueue.ts`, `src/lib/offlineQueue.test.ts`, 4 halaman `src/app/kader/*/page.tsx`, 6 halaman `src/app/admin/**/page.tsx`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+- **Verifikasi Otomatis:**
+  - `npm run test` (`vitest run`): **Lulus** — 28/28 pengujian lolos (`13` WHO + `11` security/validator + `4` offlineQueue).
+  - `npm run lint`: **Lulus** (0 error, 0 warning — seluruh pola `react-hooks/set-state-in-effect` bersih).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** (43/43 rute terkompilasi tanpa error prerender `cacheComponents`).
+- **Status Verifikasi Manusia:** Menunggu uji manual E2E (online, simulasi offline sync queue, CSV export, dan RBAC 401/403) sebelum merge PR Fase 4B dan lanjut ke Fase 5–6. Tidak ada kredensial demo hardcoded maupun pembacaan `.env`/`.env.local`.

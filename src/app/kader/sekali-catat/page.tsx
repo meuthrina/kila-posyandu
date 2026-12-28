@@ -1,692 +1,955 @@
+/**
+ * Halaman Sekali Catat Kader (`/kader/sekali-catat`) terhubung ke `/api/kader/children`,
+ * `/api/kader/visits`, `/api/kader/stocks`, serta antrean sinkronisasi offline (`offlineQueue.ts`).
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2C & 3.3),
+ *        docs/context/audit-etika-AI.md (R1 WHO deterministik non-AI, R3 consent UU PDP & perangkat bersama),
+ *        docs/context/changelog-keputusan.md (ADR-006).
+ */
+
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Minus,
+  AlertTriangle,
+  CheckCircle2,
+  CloudOff,
   Plus,
   RefreshCw,
-  Save,
   Search,
-  UserPlus,
+  ShieldCheck,
+  Trash2,
   Wifi,
-  WifiOff,
   X,
 } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
-import type { ChildRecord, MasterStockItem } from "@/data/mockKila";
+import { useSession } from "@/lib/auth-client";
+import {
+  clearSyncedVisits,
+  createClientMutationId,
+  enqueueOfflineVisit,
+  readOfflineQueue,
+  syncOfflineQueue,
+  type OfflineVisitQueueItem,
+} from "@/lib/offlineQueue";
 import {
   computeWhoAssessment,
   formatIdNumber,
   formatZScore,
-  type ChildGender,
-  type WhoStandardsConfig,
 } from "@/lib/whoCalculator";
 import StatusBadge from "@/components/StatusBadge";
 
-interface MeasurementFormProps {
-  selectedChild: ChildRecord;
-  masterStockCatalog: MasterStockItem[];
-  whoStandards: WhoStandardsConfig;
-  isOffline: boolean;
-  offlineDraftCount: number;
-  lastDraftTime: string;
-  onSaveMeasurement: (payload: {
-    childId: string;
-    date: string;
-    bb: number;
-    tb: number;
-    lila: number;
-    lk: number;
-    given: string[];
-  }) => void;
-  headerSlot: React.ReactNode;
+// Struktur balita dari GET /api/kader/children
+interface KaderChild {
+  id: string;
+  kmsCode: string;
+  fullName: string;
+  maskedName: string;
+  gender: "L" | "P";
+  birthDate: string;
+  guardianName: string;
+  guardianPhoneLast4: string;
+  allergies: string | null;
+  visits: Array<{
+    id: string;
+    visitDate: string;
+    ageMonths: number;
+    weightKg: number;
+    heightCm: number;
+    statusTbu: string;
+  }>;
 }
 
-function SekaliCatatMeasurementPanel({
-  selectedChild,
-  masterStockCatalog,
-  whoStandards,
-  isOffline,
-  offlineDraftCount,
-  lastDraftTime,
-  onSaveMeasurement,
-  headerSlot,
-}: MeasurementFormProps) {
-  const latestVisit = selectedChild.visits[0];
-
-  const [measureDate, setMeasureDate] = useState<string>("7 November 2026");
-  const [bb, setBb] = useState<number>(latestVisit?.bb ?? 9.5);
-  const [tb, setTb] = useState<number>(latestVisit?.tb ?? 75.0);
-  const [lila, setLila] = useState<number>(latestVisit?.lila ?? 14.0);
-  const [lk, setLk] = useState<number>(latestVisit?.lk ?? 45.5);
-  const [givenItems, setGivenItems] = useState<string[]>(
-    latestVisit?.given ?? []
-  );
-
-  const liveAssessment = useMemo(
-    () =>
-      computeWhoAssessment({
-        ageMonths: selectedChild.ageMonths,
-        gender: selectedChild.gender,
-        bb,
-        tb,
-        standards: whoStandards,
-      }),
-    [selectedChild.ageMonths, selectedChild.gender, bb, tb, whoStandards]
-  );
-
-  const adjustVal = (
-    setter: React.Dispatch<React.SetStateAction<number>>,
-    delta: number,
-    min: number,
-    max: number
-  ) => {
-    setter((prev) => {
-      const next = Number((Number(prev) + delta).toFixed(1));
-      return Math.max(min, Math.min(max, next));
-    });
+// Struktur opsi stok aktif Posyandu untuk centang imunisasi/vitamin Sekali Catat
+interface KaderStockOption {
+  id: string;
+  quantity: number;
+  masterStock: {
+    id: string;
+    name: string;
+    unit: string;
   };
-
-  const toggleGiven = (name: string) => {
-    setGivenItems((prev) =>
-      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
-    );
-  };
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-      <div className="lg:col-span-8 neu-surface rounded-[28px] p-6 sm:p-7 space-y-6">
-        {headerSlot}
-
-        {/* 2. Stepper Antropometri Ramah Kader Senior */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="kila-heading text-lg font-extrabold text-[#24151C]">
-              2. Pengukuran Antropometri
-            </h2>
-            <div className="flex items-center gap-2 text-xs">
-              <label
-                htmlFor="measure-date-input"
-                className="font-bold text-[#6B535E]"
-              >
-                Tanggal Ukur:
-              </label>
-              <input
-                id="measure-date-input"
-                type="text"
-                value={measureDate}
-                onChange={(e) => setMeasureDate(e.target.value)}
-                className="neu-inset rounded-xl px-3 py-1.5 text-xs font-bold text-[#24151C] outline-none w-36"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[
-              {
-                label: "Berat Badan (BB)",
-                value: bb,
-                setter: setBb,
-                unit: "kg",
-                min: 2,
-                max: 30,
-              },
-              {
-                label: "Tinggi Badan (TB)",
-                value: tb,
-                setter: setTb,
-                unit: "cm",
-                min: 45,
-                max: 120,
-              },
-              {
-                label: "LiLA",
-                value: lila,
-                setter: setLila,
-                unit: "cm",
-                min: 8,
-                max: 25,
-              },
-              {
-                label: "Lingkar Kepala",
-                value: lk,
-                setter: setLk,
-                unit: "cm",
-                min: 30,
-                max: 60,
-              },
-            ].map((f) => (
-              <div
-                key={f.label}
-                className="neu-surface-sm rounded-3xl p-4 space-y-3"
-              >
-                <p className="text-xs font-bold text-[#543D48]">{f.label}</p>
-                <div className="neu-inset rounded-2xl py-3 px-4 text-center">
-                  <span className="text-2xl font-extrabold text-[#24151C] tabular-nums">
-                    {formatIdNumber(f.value)}
-                  </span>
-                  <span className="text-xs font-bold text-[#6B535E] ml-1.5">
-                    {f.unit}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    aria-label={`Kurangi ${f.label}`}
-                    onClick={() => adjustVal(f.setter, -0.1, f.min, f.max)}
-                    className="neu-btn h-11 rounded-2xl flex items-center justify-center text-[#24151C]"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Tambah ${f.label}`}
-                    onClick={() => adjustVal(f.setter, 0.1, f.min, f.max)}
-                    className="neu-btn h-11 rounded-2xl flex items-center justify-center text-[#B53D65]"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 3. Imunisasi & Vitamin dari Master Katalog */}
-        <div>
-          <h2 className="kila-heading text-lg font-extrabold text-[#24151C] mb-2">
-            3. Imunisasi &amp; Vitamin Diberikan
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {masterStockCatalog.map((item) => {
-              const checked = givenItems.includes(item.name);
-              return (
-                <label
-                  key={item.id}
-                  className={`flex items-center gap-2.5 p-3.5 rounded-2xl cursor-pointer text-xs font-bold transition-all ${
-                    checked
-                      ? "bg-[#F2DCE4] text-[#9E2B52] border border-[#E6B8C8]"
-                      : "neu-inset text-[#543D48]"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleGiven(item.name)}
-                    className="w-4 h-4 accent-[#B53D65]"
-                  />
-                  <span>{item.name}</span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() =>
-            onSaveMeasurement({
-              childId: selectedChild.id,
-              date: measureDate,
-              bb,
-              tb,
-              lila,
-              lk,
-              given: givenItems,
-            })
-          }
-          className="w-full neu-btn-primary py-4 px-6 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2"
-        >
-          <Save className="w-5 h-5" />
-          <span>
-            {isOffline
-              ? "Simpan ke Draf Offline Perangkat"
-              : "Simpan Sekali Catat (Update KMS & Rekap Otomatis)"}
-          </span>
-        </button>
-
-        <p className="text-[11px] text-center text-[#6B535E] tabular-nums">
-          Draf terakhir: {lastDraftTime} • {offlineDraftCount} catatan menunggu
-          sinkronisasi
-        </p>
-      </div>
-
-      {/* Right Sticky Preview Z-Score WHO */}
-      <div className="lg:col-span-4 lg:sticky lg:top-24">
-        <div className="neu-surface rounded-[28px] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="kila-heading text-base font-extrabold text-[#24151C]">
-              Pratinjau Z-Score WHO
-            </h2>
-            <StatusBadge status={liveAssessment.overallStatus} />
-          </div>
-
-          <div className="space-y-3">
-            {[
-              {
-                code: "BB/U",
-                label: liveAssessment.labelBBU,
-                z: liveAssessment.zBBU,
-              },
-              {
-                code: "TB/U",
-                label: liveAssessment.labelTBU,
-                z: liveAssessment.zTBU,
-              },
-              {
-                code: "BB/TB",
-                label: liveAssessment.labelBBTB,
-                z: liveAssessment.zBBTB,
-              },
-            ].map((row) => (
-              <div
-                key={row.code}
-                className="neu-inset rounded-2xl p-3.5 flex items-center justify-between gap-2"
-              >
-                <div>
-                  <p className="text-xs font-extrabold text-[#24151C]">
-                    {row.code}
-                  </p>
-                  <p className="text-[11px] text-[#543D48] mt-0.5">
-                    {row.label}
-                  </p>
-                </div>
-                <span
-                  className={`text-xs font-extrabold tabular-nums ${
-                    row.z < whoStandards.riskCutoff
-                      ? "text-[#A8244B]"
-                      : "text-[#146E4B]"
-                  }`}
-                >
-                  {formatZScore(row.z)}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <p className="text-[11px] text-[#6B535E] leading-relaxed">
-            {whoStandards.clinicalDisclaimer}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
 }
 
+// Menghitung perkiraan usia bulan dari tanggal lahir
+function calcAgeMonths(birthDateIso: string): number {
+  const dob = new Date(birthDateIso);
+  if (Number.isNaN(dob.getTime())) return 12;
+  const now = new Date();
+  const months =
+    (now.getFullYear() - dob.getFullYear()) * 12 +
+    (now.getMonth() - dob.getMonth());
+  return Math.max(0, Math.min(60, months));
+}
+
+// Komponen halaman Sekali Catat dengan stepper ramah kader senior & offline sync queue
 export default function KaderSekaliCatatPage() {
-  const {
-    currentUser,
-    childrenData,
-    activeChildId,
-    setActiveChildId,
-    masterStockCatalog,
-    whoStandards,
-    isOffline,
-    setIsOffline,
-    offlineDrafts,
-    lastDraftTime,
-    saveSekaliCatat,
-    syncOfflineDrafts,
-    addChild,
-  } = useKila();
+  const { data: session } = useSession();
+  // ID akun & Posyandu untuk isolasi key localStorage antrean offline
+  const userId = session?.user?.id ?? "";
+  const posyanduId =
+    typeof session?.user?.posyanduId === "string" ? session.user.posyanduId : "";
 
-  const posyanduId = currentUser?.posyanduId ?? "pos-melati-04";
-  const posyanduName = currentUser?.posyanduName ?? "Posyandu Melati RW 04";
+  // State data balita & stok Posyandu dari server
+  const [childrenList, setChildrenList] = useState<KaderChild[]>([]);
+  const [stockOptions, setStockOptions] = useState<KaderStockOption[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [feedback, setFeedback] = useState<{ type: "success" | "info" | "error"; text: string } | null>(null);
 
-  const scopedChildren = useMemo(
-    () => childrenData.filter((c) => c.posyanduId === posyanduId),
-    [childrenData, posyanduId]
-  );
+  // State pencarian & pemilihan balita aktif
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedChildId, setSelectedChildId] = useState<string>("");
 
-  const selectedChild =
-    scopedChildren.find((c) => c.id === activeChildId) ??
-    scopedChildren[0] ??
-    childrenData[0];
+  // State input antropometri Sekali Catat
+  const [ageMonths, setAgeMonths] = useState<number>(12);
+  const [weightKg, setWeightKg] = useState<number>(9.5);
+  const [heightCm, setHeightCm] = useState<number>(75.0);
+  const [muacCm, setMuacCm] = useState<number>(14.0);
+  const [headCircCm, setHeadCircCm] = useState<number>(46.0);
+  const [selectedGiven, setSelectedGiven] = useState<string[]>([]);
+  const [notes, setNotes] = useState<string>("");
+  const [isSavingVisit, setIsSavingVisit] = useState<boolean>(false);
 
-  const [filterText, setFilterText] = useState<string>("");
+  // State status jaringan & simulasi offline + antrean localStorage
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [simulateOffline, setSimulateOffline] = useState<boolean>(false);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineVisitQueueItem[]>([]);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // Modal Tambah Balita Baru
-  const [addChildOpen, setAddChildOpen] = useState<boolean>(false);
-  const [childFullName, setChildFullName] = useState<string>("");
-  const [childGender, setChildGender] = useState<ChildGender>("Laki-laki");
-  const [childAgeMonths, setChildAgeMonths] = useState<number>(6);
-  const [childDob, setChildDob] = useState<string>("15 Juni 2026");
-  const [parentName, setParentName] = useState<string>("");
-  const [parentPhone, setParentPhone] = useState<string>("");
-  const [addressRtRw, setAddressRtRw] = useState<string>("RT 01 / RW 04");
-  const [consentPdp, setConsentPdp] = useState<boolean>(false);
+  // State modal tambah balita baru (wajib consent UU PDP)
+  const [showAddChild, setShowAddChild] = useState<boolean>(false);
+  const [newFullName, setNewFullName] = useState<string>("");
+  const [newGender, setNewGender] = useState<"L" | "P">("L");
+  const [newBirthDate, setNewBirthDate] = useState<string>("2025-06-01");
+  const [newGuardianName, setNewGuardianName] = useState<string>("");
+  const [newGuardianPhone, setNewGuardianPhone] = useState<string>("");
+  const [newAllergies, setNewAllergies] = useState<string>("");
+  const [newConsent, setNewConsent] = useState<boolean>(false);
+  const [isCreatingChild, setIsCreatingChild] = useState<boolean>(false);
 
+  // Memuat daftar balita dan opsi stok dari REST API Kader
+  const loadKaderData = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg("");
+    try {
+      const [childRes, stockRes] = await Promise.all([
+        fetch("/api/kader/children"),
+        fetch("/api/kader/stocks"),
+      ]);
+      if (!childRes.ok || !stockRes.ok) {
+        throw new Error("Gagal memuat data Posyandu.");
+      }
+      const [childJson, stockJson] = (await Promise.all([
+        childRes.json(),
+        stockRes.json(),
+      ])) as [
+        { data?: KaderChild[] },
+        { data?: { stocks: KaderStockOption[] } },
+      ];
+      const loadedChildren = childJson.data ?? [];
+      setChildrenList(loadedChildren);
+      setStockOptions(stockJson.data?.stocks ?? []);
+      if (loadedChildren[0]) {
+        setSelectedChildId((prev) =>
+          loadedChildren.some((c) => c.id === prev) ? prev : loadedChildren[0].id
+        );
+      }
+    } catch {
+      setErrorMsg("Gagal memuat daftar balita & stok. Pastikan koneksi stabil.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadKaderData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadKaderData]);
+
+  // Menyinkronkan status koneksi browser dan memuat antrean offline terisolasi
+  useEffect(() => {
+    const syncNetwork = () => setIsOnline(navigator.onLine);
+    syncNetwork();
+    window.addEventListener("online", syncNetwork);
+    window.addEventListener("offline", syncNetwork);
+    return () => {
+      window.removeEventListener("online", syncNetwork);
+      window.removeEventListener("offline", syncNetwork);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!userId || !posyanduId) return;
+    // Membaca antrean offline khusus (userId, posyanduId) lewat microtask aman
+    const timer = setTimeout(() => {
+      setOfflineQueue(readOfflineQueue(userId, posyanduId));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [userId, posyanduId]);
+
+  // Balita terpilih & daftar terfilter
   const filteredChildren = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
-    if (!q) return scopedChildren;
-    return scopedChildren.filter(
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return childrenList;
+    return childrenList.filter(
       (c) =>
-        c.id.toLowerCase().includes(q) ||
-        c.maskedName.toLowerCase().includes(q) ||
-        c.parentName.toLowerCase().includes(q) ||
-        c.phone.includes(q)
+        c.fullName.toLowerCase().includes(q) ||
+        c.kmsCode.toLowerCase().includes(q) ||
+        c.guardianName.toLowerCase().includes(q)
     );
-  }, [scopedChildren, filterText]);
+  }, [childrenList, searchQuery]);
 
-  const handleCreateChild = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!consentPdp) return;
-    addChild({
-      posyanduId,
-      fullName: childFullName,
-      gender: childGender,
-      ageMonths: Number(childAgeMonths),
-      dob: childDob,
-      parentName,
-      phone: parentPhone,
-      addressRtRw,
-    });
-    setAddChildOpen(false);
-    setChildFullName("");
-    setParentName("");
-    setParentPhone("");
-    setConsentPdp(false);
+  const activeChild =
+    childrenList.find((c) => c.id === selectedChildId) ?? childrenList[0] ?? null;
+
+  // Memilih balita dan mengisi default antropometri dari kunjungan terakhirnya
+  const handleSelectChild = (child: KaderChild) => {
+    setSelectedChildId(child.id);
+    const last = child.visits[0];
+    setAgeMonths(last ? last.ageMonths : calcAgeMonths(child.birthDate));
+    setWeightKg(last ? last.weightKg : 9.5);
+    setHeightCm(last ? last.heightCm : 75.0);
+    setSelectedGiven([]);
+    setNotes("");
+    setFeedback(null);
   };
 
-  const childSelectorHeader = (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="kila-heading text-lg font-extrabold text-[#24151C]">
-          1. Pilih / Tambah Balita
-        </h2>
-        <button
-          type="button"
-          onClick={() => setAddChildOpen(true)}
-          className="neu-btn-primary px-4 py-2 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>+ Tambah Balita Baru</span>
-        </button>
-      </div>
+  // Pratinjau skrining WHO deterministik real-time (bukan AI)
+  const previewAssessment = useMemo(() => {
+    const genderLabel =
+      activeChild?.gender === "P" ? "Perempuan" : "Laki-laki";
+    return computeWhoAssessment({
+      ageMonths,
+      gender: genderLabel,
+      bb: weightKg,
+      tb: heightCm,
+    });
+  }, [activeChild, ageMonths, weightKg, heightCm]);
 
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div className="sm:col-span-5 relative">
-          <input
-            type="text"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filter nama / ID / ibu / HP..."
-            className="w-full neu-inset rounded-2xl px-4 py-3 pr-9 text-xs font-semibold text-[#24151C] outline-none"
-          />
-          <Search className="w-3.5 h-3.5 text-[#6B535E] absolute right-3.5 top-1/2 -translate-y-1/2" />
-        </div>
+  // Toggle centang item imunisasi/vitamin
+  const toggleGivenItem = (name: string) => {
+    setSelectedGiven((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
+    );
+  };
 
-        <div className="sm:col-span-7">
-          <select
-            aria-label="Dropdown pilih balita terdaftar"
-            value={selectedChild?.id ?? ""}
-            onChange={(e) => setActiveChildId(e.target.value)}
-            className="w-full neu-inset rounded-2xl px-4 py-3 text-xs font-bold text-[#24151C] outline-none"
-          >
-            {filteredChildren.length === 0 ? (
-              <option value={selectedChild?.id ?? ""}>
-                Tidak ada balita cocok dengan filter
-              </option>
-            ) : (
-              filteredChildren.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.id} — {c.maskedName} ({c.ageMonths} Bln • {c.parentName})
-                </option>
-              ))
-            )}
-          </select>
-        </div>
-      </div>
+  // Menyimpan kunjungan ke POST /api/kader/visits atau masuk ke antrean offline saat offline/gagal jaringan
+  const handleSubmitVisit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChild || !userId || !posyanduId) return;
+    setFeedback(null);
+    setIsSavingVisit(true);
 
-      {selectedChild && (
-        <div className="neu-inset rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <p className="font-extrabold text-[#24151C] tabular-nums">
-              {selectedChild.maskedName} ({selectedChild.ageMonths} Bulan •{" "}
-              {selectedChild.gender})
-            </p>
-            <p className="text-[#543D48] mt-0.5 tabular-nums">
-              Orang Tua: {selectedChild.parentName} ({selectedChild.phone}) •{" "}
-              {selectedChild.addressRtRw}
-            </p>
-          </div>
-          <span className="px-3 py-1 rounded-full bg-[#F9F0F3] font-bold text-[#B53D65] tabular-nums">
-            {selectedChild.id}
-          </span>
-        </div>
-      )}
-    </div>
-  );
+    const mutationId = createClientMutationId();
+    const visitPayload = {
+      childId: activeChild.id,
+      visitDate: new Date().toISOString(),
+      ageMonths,
+      weightKg,
+      heightCm,
+      headCircCm,
+      muacCm,
+      givenItems: selectedGiven,
+      notes: notes.trim() || null,
+    };
+
+    // Jika mode simulasi offline atau koneksi putus, simpan langsung ke antrean localStorage
+    if (simulateOffline || !isOnline) {
+      const queued = enqueueOfflineVisit(userId, posyanduId, {
+        clientMutationId: mutationId,
+        childMaskedName: activeChild.maskedName,
+        payload: visitPayload,
+      });
+      setOfflineQueue(queued.items);
+      setSelectedGiven([]);
+      setNotes("");
+      setFeedback({
+        type: "info",
+        text: `Kunjungan ${activeChild.maskedName} disimpan ke antrean offline lokal (status: pending).`,
+      });
+      setIsSavingVisit(false);
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/kader/visits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...visitPayload,
+          clientMutationId: mutationId,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: json.error ?? "Gagal menyimpan kunjungan ke server.",
+        });
+        return;
+      }
+
+      setSelectedGiven([]);
+      setNotes("");
+      setFeedback({
+        type: "success",
+        text: `Kunjungan ${activeChild.maskedName} berhasil disimpan ke server & Z-score WHO diperbarui.`,
+      });
+      await loadKaderData();
+    } catch {
+      // Fallback otomatis ke antrean offline bila terjadi gangguan jaringan
+      const queued = enqueueOfflineVisit(userId, posyanduId, {
+        clientMutationId: mutationId,
+        childMaskedName: activeChild.maskedName,
+        payload: visitPayload,
+      });
+      setOfflineQueue(queued.items);
+      setFeedback({
+        type: "info",
+        text: "Koneksi terputus — kunjungan otomatis disimpan ke antrean offline lokal.",
+      });
+    } finally {
+      setIsSavingVisit(false);
+    }
+  };
+
+  // Menyinkronkan seluruh item pending/failed di antrean offline ke server secara idempoten
+  const handleSyncOfflineQueue = async () => {
+    if (!userId || !posyanduId) return;
+    if (simulateOffline || !isOnline) {
+      setFeedback({
+        type: "error",
+        text: "Matikan simulasi offline atau pastikan koneksi internet aktif sebelum sinkronisasi.",
+      });
+      return;
+    }
+
+    setIsSyncing(true);
+    try {
+      const result = await syncOfflineQueue(userId, posyanduId);
+      setOfflineQueue(result.items);
+      setFeedback({
+        type: result.failedCount > 0 ? "info" : "success",
+        text: `Sinkronisasi selesai: ${result.syncedCount} berhasil, ${result.failedCount} gagal.`,
+      });
+      if (result.syncedCount > 0) {
+        await loadKaderData();
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Menghapus item yang sudah synced dari localStorage (kebersihan perangkat bersama)
+  const handleClearSynced = () => {
+    if (!userId || !posyanduId) return;
+    setOfflineQueue(clearSyncedVisits(userId, posyanduId));
+  };
+
+  // Menambahkan balita baru ke Posyandu melalui POST /api/kader/children (wajib consent UU PDP)
+  const handleCreateChild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newConsent) {
+      setFeedback({
+        type: "error",
+        text: "Centang persetujuan eksplisit orang tua/wali (UU PDP) wajib diisi.",
+      });
+      return;
+    }
+
+    setIsCreatingChild(true);
+    try {
+      const res = await fetch("/api/kader/children", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: newFullName.trim(),
+          gender: newGender,
+          birthDate: newBirthDate,
+          guardianName: newGuardianName.trim(),
+          guardianPhone: newGuardianPhone.trim(),
+          allergies: newAllergies.trim() || null,
+          consentGiven: true,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: KaderChild;
+        error?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: json.error ?? "Gagal mendaftarkan balita baru.",
+        });
+        return;
+      }
+
+      setShowAddChild(false);
+      setNewFullName("");
+      setNewGuardianName("");
+      setNewGuardianPhone("");
+      setNewAllergies("");
+      setNewConsent(false);
+      setFeedback({
+        type: "success",
+        text: "Balita baru berhasil didaftarkan dengan bukti persetujuan UU PDP.",
+      });
+      await loadKaderData();
+      if (json.data?.id) {
+        setSelectedChildId(json.data.id);
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Gangguan jaringan saat mendaftarkan balita baru.",
+      });
+    } finally {
+      setIsCreatingChild(false);
+    }
+  };
+
+  // Hitungan item antrean pending/failed dan synced
+  const pendingCount = offlineQueue.filter((i) => i.status !== "synced").length;
+  const syncedCount = offlineQueue.filter((i) => i.status === "synced").length;
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      {/* Header & Toggle Mode Offline */}
+      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
-            Menu Kader • {posyanduName}
+            Single Point of Entry • Panel Kader
           </p>
           <h1 className="kila-display text-3xl sm:text-4xl font-extrabold text-[#24151C] mt-1">
-            Sekali Catat (Quick-Record)
+            Sekali Catat Penimbangan
           </h1>
-          <p className="text-sm text-[#543D48] mt-1">
-            Pilih balita terdaftar atau daftarkan balita baru, lalu catat hasil
-            ukur dalam satu layar.
+          <p className="text-xs sm:text-sm text-[#543D48] mt-1">
+            Catat BB, TB, LiLA, Lingkar Kepala, dan imunisasi satu kali — Z-score
+            WHO dihitung otomatis di server dan mendukung draf offline.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!isOffline && offlineDrafts.length > 0 && (
-            <button
-              type="button"
-              onClick={syncOfflineDrafts}
-              className="neu-btn-primary px-4 py-2.5 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 tabular-nums"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Sinkronkan Draf ({offlineDrafts.length})</span>
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setIsOffline((v) => !v)}
-            className={`px-4 py-2.5 rounded-full text-xs font-bold inline-flex items-center gap-2 border ${
-              isOffline
-                ? "bg-[#FDF3E3] text-[#8F5300] border-[#F3DBB2]"
-                : "bg-[#E6F6EF] text-[#146E4B] border-[#C5EAD9]"
+            onClick={() => setSimulateOffline((v) => !v)}
+            className={`px-4 py-2.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 ${
+              simulateOffline || !isOnline
+                ? "bg-[#FCE8EE] text-[#A8244B] border border-[#E5B8C6]"
+                : "neu-btn text-[#146E4B]"
             }`}
           >
-            {isOffline ? (
-              <WifiOff className="w-3.5 h-3.5" />
+            {simulateOffline || !isOnline ? (
+              <>
+                <CloudOff className="w-3.5 h-3.5" />
+                <span>Mode Offline Aktif</span>
+              </>
             ) : (
-              <Wifi className="w-3.5 h-3.5" />
+              <>
+                <Wifi className="w-3.5 h-3.5" />
+                <span>Online (Simulasi Offline)</span>
+              </>
             )}
-            <span>
-              {isOffline
-                ? "Mode Offline Aktif"
-                : "Online • Simulasi Offline"}
-            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAddChild(true)}
+            className="neu-btn-primary px-4 py-2.5 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tambah Balita Baru</span>
           </button>
         </div>
       </section>
 
-      {selectedChild && (
-        <SekaliCatatMeasurementPanel
-          key={`${selectedChild.id}-${selectedChild.visits[0]?.id ?? "init"}`}
-          selectedChild={selectedChild}
-          masterStockCatalog={masterStockCatalog}
-          whoStandards={whoStandards}
-          isOffline={isOffline}
-          offlineDraftCount={offlineDrafts.length}
-          lastDraftTime={lastDraftTime}
-          onSaveMeasurement={saveSekaliCatat}
-          headerSlot={childSelectorHeader}
-        />
+      {/* Umpan Balik Aksi */}
+      {feedback && (
+        <div
+          role="status"
+          className={`p-3.5 rounded-2xl text-xs font-semibold ${
+            feedback.type === "error"
+              ? "bg-[#FCE8EE] text-[#A8244B]"
+              : feedback.type === "info"
+                ? "bg-[#F2DCE4] text-[#8C1D42]"
+                : "bg-[#E3F5EC] text-[#146E4B]"
+          }`}
+        >
+          {feedback.text}
+        </div>
       )}
 
-      {/* Modal Tambah Balita Baru dengan Persetujuan Eksplisit UU PDP */}
-      {addChildOpen && (
+      {errorMsg && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-[#FCE8EE] text-[#A8244B] text-xs font-semibold"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Grid Utama: Daftar Balita (kiri) + Form Sekali Catat (kanan) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Panel Kiri: Pencarian & Daftar Balita */}
+        <section className="lg:col-span-4 neu-surface rounded-[28px] p-5 space-y-4">
+          <div className="relative">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama balita / kode KMS..."
+              aria-label="Cari balita"
+              className="w-full neu-inset rounded-full px-4 py-2.5 pr-9 text-xs font-semibold outline-none"
+            />
+            <Search className="w-3.5 h-3.5 text-[#6B535E] absolute right-3.5 top-1/2 -translate-y-1/2" />
+          </div>
+
+          {isLoading ? (
+            <p className="text-xs text-[#6B535E]">Memuat daftar balita...</p>
+          ) : filteredChildren.length === 0 ? (
+            <p className="text-xs text-[#543D48]">
+              Tidak ada balita yang cocok di Posyandu ini.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+              {filteredChildren.map((child) => {
+                const isSelected = child.id === activeChild?.id;
+                return (
+                  <button
+                    key={child.id}
+                    type="button"
+                    onClick={() => handleSelectChild(child)}
+                    className={`w-full text-left p-3.5 rounded-2xl transition-all ${
+                      isSelected
+                        ? "neu-btn-primary text-white"
+                        : "neu-inset text-[#24151C] hover:bg-[#EFE2E7]"
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold">{child.fullName}</p>
+                    <p
+                      className={`text-[11px] mt-0.5 tabular-nums ${
+                        isSelected ? "text-white/90" : "text-[#6B535E]"
+                      }`}
+                    >
+                      {child.kmsCode} • {child.gender === "L" ? "Laki-laki" : "Perempuan"} • Wali:{" "}
+                      {child.guardianName}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Panel Kanan: Form Input Antropometri + Pratinjau WHO */}
+        <section className="lg:col-span-8 neu-surface rounded-[28px] p-6 space-y-5">
+          {!activeChild ? (
+            <p className="text-xs text-[#543D48]">
+              Pilih balita di sebelah kiri atau tambahkan balita baru terlebih dahulu.
+            </p>
+          ) : (
+            <form onSubmit={handleSubmitVisit} className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5D2DA]">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-[#B53D65]">
+                    Balita Terpilih ({activeChild.kmsCode})
+                  </p>
+                  <h2 className="kila-heading text-xl font-extrabold text-[#24151C]">
+                    {activeChild.fullName}
+                  </h2>
+                </div>
+                <StatusBadge status={previewAssessment.overallStatus} />
+              </div>
+
+              {/* Input Stepper Besar Ramah Kader Senior */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {[
+                  {
+                    label: "Usia (bulan)",
+                    value: ageMonths,
+                    step: 1,
+                    min: 0,
+                    max: 60,
+                    onChange: setAgeMonths,
+                  },
+                  {
+                    label: "Berat Badan (kg)",
+                    value: weightKg,
+                    step: 0.1,
+                    min: 1.5,
+                    max: 35,
+                    onChange: (v: number) => setWeightKg(Number(v.toFixed(1))),
+                  },
+                  {
+                    label: "Tinggi / Panjang Badan (cm)",
+                    value: heightCm,
+                    step: 0.5,
+                    min: 40,
+                    max: 130,
+                    onChange: (v: number) => setHeightCm(Number(v.toFixed(1))),
+                  },
+                  {
+                    label: "LiLA (cm)",
+                    value: muacCm,
+                    step: 0.1,
+                    min: 8,
+                    max: 28,
+                    onChange: (v: number) => setMuacCm(Number(v.toFixed(1))),
+                  },
+                  {
+                    label: "Lingkar Kepala (cm)",
+                    value: headCircCm,
+                    step: 0.1,
+                    min: 25,
+                    max: 65,
+                    onChange: (v: number) => setHeadCircCm(Number(v.toFixed(1))),
+                  },
+                ].map((field) => (
+                  <div key={field.label} className="neu-inset rounded-2xl p-3.5 space-y-2">
+                    <span className="text-xs font-bold text-[#24151C] block">
+                      {field.label}
+                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          field.onChange(Math.max(field.min, field.value - field.step))
+                        }
+                        className="neu-btn w-10 h-10 rounded-xl text-base font-extrabold text-[#B53D65]"
+                        aria-label={`Kurangi ${field.label}`}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        step={field.step}
+                        min={field.min}
+                        max={field.max}
+                        value={field.value}
+                        onChange={(e) => {
+                          const num = Number(e.target.value);
+                          if (Number.isFinite(num)) field.onChange(num);
+                        }}
+                        className="w-24 text-center bg-transparent text-lg font-extrabold text-[#24151C] outline-none tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          field.onChange(Math.min(field.max, field.value + field.step))
+                        }
+                        className="neu-btn w-10 h-10 rounded-xl text-base font-extrabold text-[#B53D65]"
+                        aria-label={`Tambah ${field.label}`}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Pratinjau Z-Score WHO Deterministik (Bukan AI) */}
+              <div className="neu-inset rounded-2xl p-4 space-y-2 text-xs">
+                <p className="font-extrabold text-[#B53D65]">
+                  Pratinjau Skrining Antropometri WHO (Deterministik — Bukan AI)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-bold tabular-nums text-[#24151C]">
+                  <p>
+                    BB/U: {previewAssessment.labelBBU} ({formatZScore(previewAssessment.zBBU)})
+                  </p>
+                  <p>
+                    TB/U: {previewAssessment.labelTBU} ({formatZScore(previewAssessment.zTBU)})
+                  </p>
+                  <p>
+                    BB/TB: {previewAssessment.labelBBTB} ({formatZScore(previewAssessment.zBBTB)})
+                  </p>
+                </div>
+                <p className="text-[11px] text-[#6B535E] flex items-start gap-1.5 pt-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#B53D65] shrink-0 mt-0.5" />
+                  <span>
+                    Indikasi skrining awal mengacu Permenkes RI No. 2/2020 (bukan
+                    diagnosis klinis final). Nilai Z-score akan dihitung ulang di
+                    server saat disimpan.
+                  </span>
+                </p>
+              </div>
+
+              {/* Pilihan Imunisasi / Vitamin yang Diberikan */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-[#24151C]">
+                  Imunisasi / Suplemen Diberikan (otomatis kurangi stok Posyandu)
+                </p>
+                {stockOptions.length === 0 ? (
+                  <p className="text-[11px] text-[#6B535E]">
+                    Belum ada stok aktif tercatat di Posyandu ini.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {stockOptions.map((stk) => {
+                      const active = selectedGiven.includes(stk.masterStock.name);
+                      return (
+                        <button
+                          key={stk.id}
+                          type="button"
+                          disabled={stk.quantity <= 0}
+                          onClick={() => toggleGivenItem(stk.masterStock.name)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold tabular-nums disabled:opacity-40 ${
+                            active
+                              ? "neu-btn-primary text-white"
+                              : "neu-btn text-[#543D48]"
+                          }`}
+                        >
+                          {stk.masterStock.name} ({stk.quantity})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Catatan Kunjungan */}
+              <div>
+                <label
+                  htmlFor="visit-notes"
+                  className="block text-xs font-bold text-[#24151C] mb-1.5"
+                >
+                  Catatan Tambahan (Opsional)
+                </label>
+                <input
+                  id="visit-notes"
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Contoh: Nafsu makan baik, edukasi protein hewani lokal"
+                  className="w-full neu-inset rounded-2xl px-4 py-3 text-xs font-semibold outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingVisit}
+                className="w-full neu-btn-primary py-3.5 rounded-2xl text-sm font-bold text-white disabled:opacity-60"
+              >
+                {isSavingVisit
+                  ? "Menyimpan..."
+                  : simulateOffline || !isOnline
+                    ? "Simpan ke Antrean Offline Lokal"
+                    : "Simpan Kunjungan ke Server"}
+              </button>
+            </form>
+          )}
+        </section>
+      </div>
+
+      {/* Antrean Sinkronisasi Offline + Peringatan Perangkat Bersama (ADR-006 & UU PDP) */}
+      <section className="neu-surface rounded-[28px] p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="kila-heading text-lg font-extrabold text-[#24151C]">
+              Antrean Sinkronisasi Offline (Perangkat Lokal)
+            </h2>
+            <p className="text-xs text-[#543D48] tabular-nums">
+              {pendingCount} menunggu sinkronisasi • {syncedCount} sudah tersinkron
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {syncedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleClearSynced}
+                className="neu-btn px-4 py-2 rounded-full text-xs font-bold text-[#543D48] inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Bersihkan yang Tersinkron</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isSyncing || pendingCount === 0}
+              onClick={handleSyncOfflineQueue}
+              className="neu-btn-primary px-4 py-2 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+              <span>{isSyncing ? "Menyinkronkan..." : "Sinkronkan Ulang"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#FCE8EE] p-3.5 flex items-start gap-2.5 text-xs text-[#8C1D42]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            <strong>Peringatan Perangkat Bersama (UU PDP):</strong> Draf offline
+            disimpan terisolasi di browser perangkat ini. Segera sinkronkan saat
+            online dan bersihkan draf tersinkronisasi sebelum berpindah pengguna
+            atau keluar akun.
+          </p>
+        </div>
+
+        {offlineQueue.length === 0 ? (
+          <p className="text-xs text-[#6B535E]">
+            Tidak ada draf kunjungan offline di perangkat ini.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {offlineQueue.map((item) => (
+              <div
+                key={item.clientMutationId}
+                className="neu-inset rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <p className="font-extrabold text-[#24151C]">
+                    {item.childMaskedName} • BB {formatIdNumber(item.payload.weightKg)} kg • TB{" "}
+                    {formatIdNumber(item.payload.heightCm)} cm
+                  </p>
+                  {item.lastError && (
+                    <p className="text-[11px] text-[#A8244B] mt-0.5">
+                      Gagal: {item.lastError}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${
+                    item.status === "synced"
+                      ? "bg-[#E3F5EC] text-[#146E4B]"
+                      : item.status === "failed"
+                        ? "bg-[#FCE8EE] text-[#A8244B]"
+                        : "bg-[#F2DCE4] text-[#8C1D42]"
+                  }`}
+                >
+                  {item.status === "synced" && <CheckCircle2 className="w-3 h-3" />}
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Modal Tambah Balita Baru (Wajib Persetujuan Eksplisit UU PDP) */}
+      {showAddChild && (
         <div
           className="fixed inset-0 z-50 bg-[#24151C]/40 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setAddChildOpen(false)}
+          onClick={() => setShowAddChild(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="add-child-modal-title"
+            aria-labelledby="modal-add-child"
             className="neu-surface rounded-[28px] max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h3
-                id="add-child-modal-title"
-                className="kila-heading text-lg font-extrabold text-[#24151C]"
+                id="modal-add-child"
+                className="kila-heading text-xl font-extrabold text-[#24151C]"
               >
                 Tambah Balita Baru
               </h3>
               <button
                 type="button"
-                onClick={() => setAddChildOpen(false)}
-                aria-label="Tutup form tambah balita"
+                onClick={() => setShowAddChild(false)}
                 className="neu-btn p-2 rounded-full"
+                aria-label="Tutup modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateChild} className="space-y-3.5 text-sm">
+            <form onSubmit={handleCreateChild} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-[#24151C] mb-1">
-                  Nama Lengkap Anak (Disamarkan Otomatis di KMS)
-                </label>
+                <label className="block text-xs font-bold mb-1">Nama Lengkap Balita</label>
                 <input
                   type="text"
-                  value={childFullName}
-                  onChange={(e) => setChildFullName(e.target.value)}
-                  placeholder="Contoh: Arka Pratama"
-                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-sm outline-none"
+                  value={newFullName}
+                  onChange={(e) => setNewFullName(e.target.value)}
+                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#24151C] mb-1">
-                    Jenis Kelamin
-                  </label>
+                  <label className="block text-xs font-bold mb-1">Jenis Kelamin</label>
                   <select
-                    value={childGender}
-                    onChange={(e) =>
-                      setChildGender(e.target.value as ChildGender)
-                    }
-                    className="w-full neu-inset rounded-2xl px-3 py-2.5 text-sm outline-none"
+                    value={newGender}
+                    onChange={(e) => setNewGender(e.target.value as "L" | "P")}
+                    className="w-full neu-inset rounded-2xl px-3 py-2.5 text-xs font-bold outline-none"
                   >
-                    <option value="Laki-laki">Laki-laki</option>
-                    <option value="Perempuan">Perempuan</option>
+                    <option value="L">Laki-laki</option>
+                    <option value="P">Perempuan</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#24151C] mb-1">
-                    Umur (Bulan)
-                  </label>
+                  <label className="block text-xs font-bold mb-1">Tanggal Lahir</label>
                   <input
-                    type="number"
-                    min={0}
-                    max={60}
-                    value={childAgeMonths}
-                    onChange={(e) => setChildAgeMonths(Number(e.target.value))}
-                    className="w-full neu-inset rounded-2xl px-4 py-2.5 text-sm outline-none tabular-nums"
+                    type="date"
+                    value={newBirthDate}
+                    onChange={(e) => setNewBirthDate(e.target.value)}
+                    className="w-full neu-inset rounded-2xl px-3 py-2.5 text-xs font-semibold outline-none"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#24151C] mb-1">
-                  Tanggal Lahir
-                </label>
+                <label className="block text-xs font-bold mb-1">Nama Orang Tua / Wali</label>
                 <input
                   type="text"
-                  value={childDob}
-                  onChange={(e) => setChildDob(e.target.value)}
-                  placeholder="Contoh: 15 Juni 2026"
-                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-sm outline-none"
+                  value={newGuardianName}
+                  onChange={(e) => setNewGuardianName(e.target.value)}
+                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#24151C] mb-1">
-                    Nama Ibu / Wali
-                  </label>
-                  <input
-                    type="text"
-                    value={parentName}
-                    onChange={(e) => setParentName(e.target.value)}
-                    placeholder="Contoh: Ibu Nisa"
-                    className="w-full neu-inset rounded-2xl px-3.5 py-2.5 text-sm outline-none"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#24151C] mb-1">
-                    Alamat RT / RW
-                  </label>
-                  <input
-                    type="text"
-                    value={addressRtRw}
-                    onChange={(e) => setAddressRtRw(e.target.value)}
-                    className="w-full neu-inset rounded-2xl px-3.5 py-2.5 text-sm outline-none"
-                    required
-                  />
-                </div>
-              </div>
-
               <div>
-                <label className="block text-xs font-bold text-[#24151C] mb-1">
-                  No. Telepon / WA Orang Tua (Untuk OTP Cek KMS)
+                <label className="block text-xs font-bold mb-1">
+                  Nomor Telepon / WhatsApp Wali (untuk KMS OTP)
                 </label>
                 <input
                   type="tel"
-                  value={parentPhone}
-                  onChange={(e) => setParentPhone(e.target.value)}
+                  value={newGuardianPhone}
+                  onChange={(e) => setNewGuardianPhone(e.target.value)}
                   placeholder="0812xxxxxxxx"
-                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-sm outline-none tabular-nums"
+                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none tabular-nums"
                   required
                 />
               </div>
 
-              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#F2DCE4] text-xs text-[#8C1D42] cursor-pointer">
+              <div>
+                <label className="block text-xs font-bold mb-1">Riwayat Alergi (Opsional)</label>
+                <input
+                  type="text"
+                  value={newAllergies}
+                  onChange={(e) => setNewAllergies(e.target.value)}
+                  className="w-full neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none"
+                />
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F2DCE4] text-[11px] text-[#8C1D42] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={consentPdp}
-                  onChange={(e) => setConsentPdp(e.target.checked)}
+                  checked={newConsent}
+                  onChange={(e) => setNewConsent(e.target.checked)}
                   className="mt-0.5 accent-[#B53D65]"
                   required
                 />
                 <span>
-                  <strong>
-                    Persetujuan Eksplisit Orang Tua (UU PDP Pasal 20):
-                  </strong>{" "}
-                  Orang tua/wali menyetujui pencatatan tumbuh kembang anak dan
-                  akses KMS Digital berbasis OTP.
+                  <strong>Persetujuan Eksplisit UU PDP No. 27/2022:</strong> Orang
+                  tua/wali menyetujui pencatatan data kesehatan anak untuk layanan
+                  Posyandu &amp; KMS Digital tersamarkan.
                 </span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAddChildOpen(false)}
-                  className="neu-btn px-4 py-2.5 rounded-full text-xs font-bold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="neu-btn-primary px-5 py-2.5 rounded-full text-xs font-bold text-white"
-                >
-                  Simpan Balita
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={isCreatingChild || !newConsent}
+                className="w-full neu-btn-primary py-3 rounded-2xl text-xs font-bold text-white disabled:opacity-50"
+              >
+                {isCreatingChild ? "Menyimpan..." : "Simpan Data Balita"}
+              </button>
             </form>
           </div>
         </div>

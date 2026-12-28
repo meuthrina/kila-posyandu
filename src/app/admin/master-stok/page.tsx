@@ -1,166 +1,228 @@
+/**
+ * Halaman CMS Master Jenis Stok khusus Admin (`/admin/master-stok`) terhubung ke
+ * `GET/POST /api/admin/master-stocks` dan `PATCH /api/admin/master-stocks/[id]`.
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2D).
+ */
+
 "use client";
 
-import React, { useState } from "react";
-import { Trash2 } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
-import type { StockCategory } from "@/data/mockKila";
+import React, { useCallback, useEffect, useState } from "react";
+import { Layers, Plus } from "lucide-react";
+import StatusBadge from "@/components/StatusBadge";
 
+// Struktur item MasterStock dari API Admin
+interface AdminMasterStock {
+  id: string;
+  code: string;
+  name: string;
+  category: "VAKSIN" | "VITAMIN" | "OBAT";
+  unit: string;
+  minAgeMonths: number | null;
+  description: string | null;
+  isActive: boolean;
+}
+
+// Komponen halaman CMS Katalog Master Jenis Stok
 export default function AdminMasterStokPage() {
-  const { masterStockCatalog, addMasterStock, deleteMasterStock } = useKila();
+  const [items, setItems] = useState<AdminMasterStock[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // State form tambah master stok
   const [code, setCode] = useState<string>("");
   const [name, setName] = useState<string>("");
-  const [category, setCategory] = useState<StockCategory>("Vaksin");
+  const [category, setCategory] = useState<AdminMasterStock["category"]>("VAKSIN");
   const [unit, setUnit] = useState<string>("dosis");
-  const [targetAge, setTargetAge] = useState<string>("");
+  const [minAgeMonths, setMinAgeMonths] = useState<string>("0");
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const handleAddMaster = (e: React.FormEvent) => {
+  // Memuat seluruh katalog MasterStock
+  const loadItems = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/admin/master-stocks");
+      if (!res.ok) throw new Error("Gagal memuat master stok.");
+      const json = (await res.json()) as { data?: AdminMasterStock[] };
+      setItems(json.data ?? []);
+    } catch {
+      setFeedback({ type: "error", text: "Gagal memuat katalog master stok." });
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadItems();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadItems]);
+
+  // Menambahkan item MasterStock baru lewat POST /api/admin/master-stocks
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    addMasterStock({
-      code,
-      name,
-      unit,
-      targetAge,
-      category,
+    setFeedback(null);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/master-stocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: code.trim(),
+          name: name.trim(),
+          category,
+          unit: unit.trim(),
+          minAgeMonths: minAgeMonths !== "" ? Number(minAgeMonths) : null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setFeedback({ type: "error", text: json.error ?? "Gagal menambah master stok." });
+        return;
+      }
+      setCode("");
+      setName("");
+      setFeedback({ type: "success", text: "Jenis master stok baru berhasil ditambahkan." });
+      await loadItems();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Toggle status aktif MasterStock lewat PATCH /api/admin/master-stocks/[id]
+  const handleToggleActive = async (item: AdminMasterStock) => {
+    const res = await fetch(`/api/admin/master-stocks/${encodeURIComponent(item.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: !item.isActive }),
     });
-    setCode("");
-    setName("");
-    setTargetAge("");
+    if (res.ok) {
+      setFeedback({ type: "success", text: `Status ${item.name} diperbarui.` });
+      await loadItems();
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div>
+      <section>
         <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
-          Pengadaan &amp; Standarisasi Puskesmas
+          Katalog Sistem • Administrator
         </p>
         <h1 className="kila-display text-3xl font-extrabold text-[#24151C] mt-1">
-          Master Jenis Stok &amp; Imunisasi
+          Master Jenis Stok Vaksin &amp; Suplemen
         </h1>
         <p className="text-xs text-[#543D48] mt-1">
-          Katalog master ini menjadi sumber pilihan dropdown saat Kader
-          menambahkan stok baru di Posyandu serta pilihan pemberian pada Sekali
-          Catat.
+          Item aktif di sini menjadi sumber dropdown stok pada seluruh panel Kader.
         </p>
-      </div>
+      </section>
+
+      {feedback && (
+        <div
+          role="status"
+          className={`p-3.5 rounded-2xl text-xs font-semibold ${
+            feedback.type === "error"
+              ? "bg-[#FCE8EE] text-[#A8244B]"
+              : "bg-[#E3F5EC] text-[#146E4B]"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
       <form
-        onSubmit={handleAddMaster}
-        className="neu-surface rounded-[28px] p-6 grid grid-cols-1 sm:grid-cols-12 gap-4 items-end text-xs"
+        onSubmit={handleCreate}
+        className="neu-surface rounded-[28px] p-6 grid grid-cols-1 md:grid-cols-12 gap-3.5"
       >
-        <div className="sm:col-span-2">
-          <label className="block font-bold mb-1">Kode Item</label>
-          <input
-            type="text"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="VAC-IPV"
-            className="w-full neu-inset rounded-2xl px-3.5 py-2.5 font-bold uppercase outline-none"
-            required
-          />
-        </div>
-
-        <div className="sm:col-span-3">
-          <label className="block font-bold mb-1">Nama Vaksin / Vitamin</label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Contoh: Polio Suntik (IPV)"
-            className="w-full neu-inset rounded-2xl px-3.5 py-2.5 font-semibold outline-none"
-            required
-          />
-        </div>
-
-        <div className="sm:col-span-2">
-          <label className="block font-bold mb-1">Kategori</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as StockCategory)}
-            className="w-full neu-inset rounded-2xl px-3 py-2.5 font-bold outline-none"
-          >
-            <option value="Vaksin">Vaksin</option>
-            <option value="Suplemen">Suplemen</option>
-            <option value="Gizi">Gizi</option>
-          </select>
-        </div>
-
-        <div className="sm:col-span-2">
-          <label className="block font-bold mb-1">Satuan</label>
-          <select
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            className="w-full neu-inset rounded-2xl px-3 py-2.5 font-bold outline-none"
-          >
-            <option value="dosis">dosis</option>
-            <option value="kapsul">kapsul</option>
-            <option value="paket">paket</option>
-            <option value="botol">botol</option>
-          </select>
-        </div>
-
-        <div className="sm:col-span-3">
-          <label className="block font-bold mb-1">Target Usia</label>
-          <input
-            type="text"
-            value={targetAge}
-            onChange={(e) => setTargetAge(e.target.value)}
-            placeholder="Contoh: 4 & 9 Bulan"
-            className="w-full neu-inset rounded-2xl px-3.5 py-2.5 font-semibold outline-none"
-            required
-          />
-        </div>
-
-        <div className="sm:col-span-12 flex justify-end">
-          <button
-            type="submit"
-            className="neu-btn-primary py-2.5 px-5 rounded-full font-bold text-white"
-          >
-            + Tambah ke Master Katalog
-          </button>
-        </div>
+        <input
+          type="text"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Kode (mis. VAC-IPV)"
+          className="md:col-span-2 neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none"
+          required
+        />
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Nama Vaksin / Vitamin"
+          className="md:col-span-4 neu-inset rounded-2xl px-4 py-2.5 text-xs font-semibold outline-none"
+          required
+        />
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value as AdminMasterStock["category"])}
+          className="md:col-span-2 neu-inset rounded-2xl px-3 py-2.5 text-xs font-bold outline-none"
+        >
+          <option value="VAKSIN">VAKSIN</option>
+          <option value="VITAMIN">VITAMIN</option>
+          <option value="OBAT">OBAT</option>
+        </select>
+        <input
+          type="text"
+          value={unit}
+          onChange={(e) => setUnit(e.target.value)}
+          placeholder="Satuan (dosis/kapsul)"
+          className="md:col-span-1 neu-inset rounded-2xl px-3 py-2.5 text-xs font-semibold outline-none"
+          required
+        />
+        <input
+          type="number"
+          min={0}
+          max={60}
+          value={minAgeMonths}
+          onChange={(e) => setMinAgeMonths(e.target.value)}
+          placeholder="Min Bln"
+          className="md:col-span-1 neu-inset rounded-2xl px-3 py-2.5 text-xs font-semibold outline-none tabular-nums"
+        />
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="md:col-span-2 neu-btn-primary py-2.5 rounded-2xl text-xs font-bold text-white inline-flex items-center justify-center gap-1 disabled:opacity-60"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Tambah</span>
+        </button>
       </form>
 
-      <div className="neu-surface rounded-[28px] p-6 overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[580px]">
-          <thead>
-            <tr className="border-b border-[#E5D2DA] text-[11px] font-bold uppercase text-[#6B535E]">
-              <th className="py-3 px-3">Kode</th>
-              <th className="py-3 px-3">Nama Vaksin / Suplemen</th>
-              <th className="py-3 px-3">Kategori</th>
-              <th className="py-3 px-3">Target Usia</th>
-              <th className="py-3 px-3">Satuan</th>
-              <th className="py-3 px-3 text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#EFE1E7] text-xs">
-            {masterStockCatalog.map((m) => (
-              <tr key={m.id}>
-                <td className="py-3 px-3 font-extrabold text-[#B53D65]">
-                  {m.code}
-                </td>
-                <td className="py-3 px-3 font-bold text-[#24151C]">{m.name}</td>
-                <td className="py-3 px-3">{m.category}</td>
-                <td className="py-3 px-3 text-[#543D48]">{m.targetAge}</td>
-                <td className="py-3 px-3 font-semibold">{m.unit}</td>
-                <td className="py-3 px-3 text-right">
-                  {masterStockCatalog.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => deleteMasterStock(m.id)}
-                      aria-label={`Hapus ${m.name}`}
-                      className="neu-btn p-2 rounded-xl text-[#A8244B]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {isLoading ? (
+        <div className="neu-surface-sm rounded-3xl p-6 text-xs text-[#6B535E]">
+          Memuat katalog master stok...
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className="neu-surface-sm rounded-3xl p-5 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-2xl bg-[#F2DCE4] text-[#B53D65] flex items-center justify-center shrink-0">
+                  <Layers className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-extrabold text-[#24151C]">
+                      {item.name}
+                    </p>
+                    <StatusBadge status={item.isActive ? "Aktif" : "Nonaktif"} />
+                  </div>
+                  <p className="text-xs text-[#543D48] mt-0.5">
+                    {item.code} • {item.category} • Satuan: {item.unit}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleActive(item)}
+                className="neu-btn px-3.5 py-2 rounded-xl text-xs font-bold text-[#B53D65] shrink-0"
+              >
+                {item.isActive ? "Nonaktifkan" : "Aktifkan"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

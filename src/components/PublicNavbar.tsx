@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { signOut, useSession } from "@/lib/auth-client";
+import { countPendingVisits } from "@/lib/offlineQueue";
 import KilaBrand from "@/components/KilaBrand";
 
 // Daftar 7 tautan navigasi publik utama pada bilah atas
@@ -114,8 +115,18 @@ export default function PublicNavbar() {
     setMobileNavOpen(false);
   };
 
-  // Mengakhiri sesi Better Auth di server lalu mengarahkan ke beranda
+  // Mengakhiri sesi Better Auth di server (peringatkan jika masih ada draf offline pending pada perangkat bersama)
   const handleLogout = async () => {
+    if (isKader && session?.user?.id && userPosyanduId) {
+      const pendingCount = countPendingVisits(session.user.id, userPosyanduId);
+      if (pendingCount > 0) {
+        const confirmed = window.confirm(
+          `Masih ada ${pendingCount} draf kunjungan offline yang belum tersinkronisasi di perangkat ini. Tetap keluar sekarang?`
+        );
+        if (!confirmed) return;
+      }
+    }
+
     closeMenus();
     setIsLoggingOut(true);
     try {

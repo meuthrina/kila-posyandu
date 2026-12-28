@@ -1,6 +1,13 @@
+/**
+ * Layout sidebar CMS khusus Administrator Puskesmas (`/admin/**`) terhubung ke Better Auth (`useSession` & `signOut`).
+ * Acuan: docs/context/arsitektur-db-api.md (Bagian 2D & 3.1),
+ *        docs/context/changelog-keputusan.md (ADR-004),
+ *        AGENTS.md (Layout CMS tanpa PublicNavbar).
+ */
+
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -14,10 +21,12 @@ import {
   Lock,
   LogOut,
   Menu,
+  ShieldAlert,
   X,
 } from "lucide-react";
-import { useKila } from "@/context/KilaContext";
+import { signOut, useSession } from "@/lib/auth-client";
 
+// Daftar 6 menu navigasi sidebar CMS Administrator Puskesmas
 const ADMIN_MENU_ITEMS = [
   {
     path: "/admin",
@@ -51,6 +60,7 @@ const ADMIN_MENU_ITEMS = [
   },
 ] as const;
 
+// Komponen layout sidebar & RBAC guard untuk seluruh rute `/admin/**`
 export default function AdminSidebarLayout({
   children,
 }: {
@@ -58,17 +68,48 @@ export default function AdminSidebarLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout } = useKila();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Membaca sesi Better Auth aktif di sisi klien
+  const { data: session, isPending } = useSession();
 
-  const handleLogout = () => {
+  // State drawer mobile & proses keluar
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const user = session?.user ?? null;
+  const role = String(user?.role ?? "").toUpperCase();
+
+  // Mengarahkan pengguna yang belum login ke halaman /login
+  useEffect(() => {
+    if (!isPending && !user) {
+      router.replace("/login");
+    }
+  }, [isPending, user, router]);
+
+  // Mengakhiri sesi Better Auth di server lalu kembali ke portal publik
+  const handleLogout = async () => {
     setSidebarOpen(false);
-    logout();
-    router.push("/");
+    setIsLoggingOut(true);
+    try {
+      await signOut();
+      router.push("/");
+      router.refresh();
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
-  // RBAC Guard untuk rute /admin/*
-  if (currentUser?.role !== "admin") {
+  if (isPending) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="neu-surface rounded-[28px] max-w-md w-full p-7 text-center text-xs font-semibold text-[#6B535E]">
+          Memverifikasi sesi Administrator Puskesmas...
+        </div>
+      </div>
+    );
+  }
+
+  // Belum login (401)
+  if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="neu-surface rounded-[28px] max-w-md w-full p-7 text-center space-y-4">
@@ -77,14 +118,14 @@ export default function AdminSidebarLayout({
           </div>
           <div className="space-y-1.5">
             <p className="text-xs font-bold uppercase tracking-wider text-[#B53D65]">
-              Akses Terbatas RBAC
+              Autentikasi Diperlukan (401)
             </p>
             <h1 className="kila-heading text-2xl font-extrabold text-[#24151C]">
               Dashboard CMS Administrator Puskesmas
             </h1>
             <p className="text-xs text-[#543D48] leading-relaxed">
-              Halaman ini khusus untuk peran Administrator / Mitra Puskesmas Kota
-              Cilegon. Silakan masuk terlebih dahulu menggunakan akun administrator.
+              Silakan masuk terlebih dahulu menggunakan akun Administrator
+              Puskesmas.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
@@ -106,6 +147,46 @@ export default function AdminSidebarLayout({
     );
   }
 
+  // Salah peran (mis. KADER membuka /admin/*) -> 403 Akses Ditolak
+  if (role !== "ADMIN") {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="neu-surface rounded-[28px] max-w-md w-full p-7 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FCE8EE] text-[#A8244B] flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-5 h-5" />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#A8244B]">
+              Akses Ditolak (403)
+            </p>
+            <h1 className="kila-heading text-2xl font-extrabold text-[#24151C]">
+              Khusus Administrator Puskesmas
+            </h1>
+            <p className="text-xs text-[#543D48] leading-relaxed">
+              Akun Kader hanya memiliki akses pada panel manajemen Posyandu
+              penugasan Anda.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+            <Link
+              href="/kader/sekali-catat"
+              className="w-full sm:w-auto neu-btn-primary px-5 py-3 rounded-full text-xs font-bold text-white"
+            >
+              Kembali ke Panel Kader
+            </Link>
+            <Link
+              href="/"
+              className="w-full sm:w-auto neu-btn px-5 py-3 rounded-full text-xs font-bold text-[#543D48]"
+            >
+              Beranda
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Merender isi sidebar kiri untuk desktop & mobile drawer
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full justify-between p-5 bg-[#F9F0F3] border-r border-[#E5D2DA]">
       <div className="space-y-6">
@@ -139,9 +220,9 @@ export default function AdminSidebarLayout({
         </div>
 
         <div className="neu-inset rounded-2xl p-3.5 text-xs">
-          <p className="font-extrabold text-[#24151C]">{currentUser.name}</p>
+          <p className="font-extrabold text-[#24151C]">{user.name}</p>
           <p className="text-[11px] text-[#6B535E] mt-0.5">
-            Supervisi Lintas Posyandu Cilegon
+            Supervisi Lintas Posyandu
           </p>
         </div>
 
@@ -182,11 +263,12 @@ export default function AdminSidebarLayout({
         </Link>
         <button
           type="button"
+          disabled={isLoggingOut}
           onClick={handleLogout}
-          className="w-full neu-btn py-3 px-4 rounded-2xl text-xs font-bold text-[#A8244B] flex items-center justify-center gap-2"
+          className="w-full neu-btn py-3 px-4 rounded-2xl text-xs font-bold text-[#A8244B] flex items-center justify-center gap-2 disabled:opacity-60"
         >
           <LogOut className="w-4 h-4" />
-          <span>Keluar ke Portal Publik</span>
+          <span>{isLoggingOut ? "Keluar..." : "Keluar ke Portal Publik"}</span>
         </button>
       </div>
     </div>
@@ -229,8 +311,9 @@ export default function AdminSidebarLayout({
             </span>
             <button
               type="button"
+              disabled={isLoggingOut}
               onClick={handleLogout}
-              className="text-xs font-bold text-[#A8244B]"
+              className="text-xs font-bold text-[#A8244B] disabled:opacity-60"
             >
               Keluar
             </button>

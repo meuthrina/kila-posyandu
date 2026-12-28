@@ -5,7 +5,7 @@
  *        docs/context/changelog-keputusan.md (ADR-006 — idempotensi clientMutationId).
  */
 
-import { ChildGender, StockStatus, UserRole } from "@prisma/client";
+import { ChildGender, Prisma, StockStatus, UserRole } from "@prisma/client";
 import { assertPosyanduScope, requireRole } from "@/lib/auth-guards";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonOk } from "@/lib/security";
@@ -70,6 +70,9 @@ export async function POST(request: Request): Promise<Response> {
   const guard = await requireRole(request, [UserRole.KADER]);
   if (!guard.ok) return guard.response;
 
+  // Menyimpan clientMutationId di luar try agar dapat dipakai menangani race condition P2002
+  let parsedMutationId: string | null = null;
+
   try {
     // Validasi payload kunjungan termasuk batas wajar antropometri
     const body = await request.json().catch(() => null);
@@ -77,6 +80,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed.ok) {
       return jsonError(parsed.error, 400);
     }
+    parsedMutationId = parsed.data.clientMutationId;
 
     const posyanduId = guard.user.posyanduId!;
 
@@ -183,7 +187,24 @@ export async function POST(request: Request): Promise<Response> {
       },
       201
     );
-  } catch {
+  } catch (err) {
+    // Penanganan race condition retry offline: jika P2002 pada clientMutationId, kembalikan kunjungan eksisting tanpa double-deduct stok
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      const retryBody = parsedMutationId;
+      if (retryBody) {
+        const existing = await prisma.visit.findUnique({
+          where: { clientMutationId: retryBody },
+        });
+        if (existing) {
+          const scopeError = assertPosyanduScope(guard.user, existing.posyanduId);
+          if (scopeError) return scopeError;
+          return jsonOk({ data: existing, idempotent: true }, 200);
+        }
+      }
+    }
     return jsonError("Gagal menyimpan data kunjungan.", 500);
   }
 }

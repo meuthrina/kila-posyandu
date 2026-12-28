@@ -1,23 +1,25 @@
+/**
+ * Shell layout global yang memisahkan rute publik/Kader (dengan PublicNavbar)
+ * dari rute CMS Administrator (`/admin/*`, menggunakan AdminSidebarLayout).
+ * Acuan: AGENTS.md (Peta Navigasi & RBAC).
+ */
+
 "use client";
 
 import React from "react";
 import { usePathname } from "next/navigation";
 import PublicNavbar from "@/components/PublicNavbar";
 import PublicFooter from "@/components/PublicFooter";
-import ToastBanner from "@/components/ToastBanner";
 
+// Komponen wrapper shell aplikasi untuk memisahkan tampilan publik/Kader vs CMS Admin
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  // Membaca path rute aktif saat ini
   const pathname = usePathname();
   const isAdminRoute = pathname?.startsWith("/admin");
 
   // Rute /admin/* menggunakan AdminSidebarLayout khusus TANPA PublicNavbar & PublicFooter
   if (isAdminRoute) {
-    return (
-      <div className="kila-neu-root min-h-screen relative">
-        <ToastBanner />
-        {children}
-      </div>
-    );
+    return <div className="kila-neu-root min-h-screen relative">{children}</div>;
   }
 
   return (
@@ -33,7 +35,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       />
 
       <PublicNavbar />
-      <ToastBanner />
 
       <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-12">
         {children}

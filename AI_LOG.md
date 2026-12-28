@@ -155,3 +155,23 @@
   - `npx tsc --noEmit`: **Lulus** (0 error).
   - `npm run build`: **Lulus** (43/43 rute terkompilasi tanpa error prerender `cacheComponents`).
 - **Status Verifikasi Manusia:** Menunggu uji manual E2E (online, simulasi offline sync queue, CSV export, dan RBAC 401/403) sebelum merge PR Fase 4B dan lanjut ke Fase 5–6. Tidak ada kredensial demo hardcoded maupun pembacaan `.env`/`.env.local`.
+
+---
+
+## 9. Fase 5 — QA Menyeluruh, Audit Keamanan/Privasi & Kesiapan Deploy Vercel (`T-09`, 28 Desember 2026)
+
+- **Tanggal:** 28 Desember 2026
+- **Branch:** `feat/phase-5-qa-security-deploy`
+- **Alat / Model AI:** Antigravity IDE Agent (Gemini)
+- **Ringkasan Prompt:** Audit sisa mock/starter asset/rahasia di `src/**` & `public/`, melepas `KilaProvider`/`KilaContext.tsx`/`ToastBanner.tsx` & 5 SVG starter, audit logika kritis backend (idempotensi `P2002` visits, metadata standar WHO, DB-backed OTP rate limit, CSV sanitization, Better Auth `baseURL`/`trustedOrigins` Vercel, `postinstall: prisma generate`), menambah HTTP security headers (`next.config.ts`), `not-found.tsx`, `error.tsx`, `/api/health`, menjalankan `npm audit` & pengujian penuh, serta memperbarui `README.md`, `audit-etika-AI.md`, `changelog-keputusan.md`, dan `timeline-pengembangan.md`.
+- **File Baru / Diubah / Dihapus:**
+  - Diubah: `src/app/layout.tsx`, `src/components/AppShell.tsx`, `src/lib/auth.ts`, `src/app/api/kader/visits/route.ts`, `src/app/admin/standar-who/page.tsx`, `next.config.ts`, `package.json`, `src/lib/security.test.ts`, `README.md`, `docs/context/audit-etika-AI.md`, `docs/context/changelog-keputusan.md`, `docs/context/timeline-pengembangan.md`, `AI_LOG.md`.
+  - Baru: `src/app/not-found.tsx`, `src/app/error.tsx`, `src/app/api/health/route.ts`.
+  - Dihapus: `src/context/KilaContext.tsx`, `src/components/ToastBanner.tsx`, `public/file.svg`, `public/globe.svg`, `public/next.svg`, `public/vercel.svg`, `public/window.svg`.
+- **Verifikasi Otomatis:**
+  - `npm run test` (`vitest run`): **Lulus** — 29/29 passed (`13` WHO + `12` security/validator + `4` offlineQueue).
+  - `npm run lint`: **Lulus** (0 error, 0 warning).
+  - `npx tsc --noEmit`: **Lulus** (0 error).
+  - `npm run build`: **Lulus** (44/44 rute terkompilasi, termasuk `/api/health` `ƒ Dynamic`).
+  - `npm audit`: 4 high severity hanya pada sub-dependensi `prisma` CLI (`deepmerge-ts`, `effect` via `@prisma/config`, dev-only; tidak dijalankan `--force` karena akan memaksa upgrade ke `prisma@8.0.1` yang tidak kompatibel dengan peer `better-auth@1.7.32`).
+- **Status Verifikasi Manusia:** Siap untuk review PR Fase 5, merge ke `main`, dan eksekusi deploy produksi + smoke test live Vercel pada Fase 6. Tidak ada isi `.env`/`.env.local` yang dibaca maupun dicatat.
